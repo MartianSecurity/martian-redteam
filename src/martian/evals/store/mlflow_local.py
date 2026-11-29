@@ -74,8 +74,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from mlflow.entities import (
     AssessmentError,
@@ -152,6 +154,7 @@ from martian.evals.store import (
     TRACE_DELETE_LIMIT,
     StoreError,
     StoreStatus,
+    artifact_parts,
     check_imported_prompt,
     check_prompt,
     check_session_search,
@@ -350,7 +353,12 @@ class MlflowStore:
 
     def _local_artifacts(self, mlflow_run: Any) -> Path:
         uri = mlflow_run.info.artifact_uri
-        path = Path(unquote(urlsplit(uri).path) if uri.startswith("file:") else uri)
+        if uri.startswith("file:"):
+            parts = urlsplit(uri)
+            if parts.netloc not in ("", "localhost"):
+                raise StoreError("invalid", "run artifacts must be on a local filesystem")
+            uri = url2pathname(parts.path)
+        path = Path(uri)
         if not path.is_absolute():
             raise StoreError("invalid", "run artifacts must be on a local filesystem")
         return path
@@ -1239,18 +1247,28 @@ class MlflowStore:
     # --- run artifacts -----------------------------------------------------------------------
 
     def _artifact_path(self, project_id: str, run_id: str, name: str, *, writable: bool = False) -> Path:
-        parts = name.split("/")
-        if not name or name.startswith("/") or any(part in ("", ".", "..") for part in parts):
-            raise StoreError("invalid", "an artifact name is a relative path without . or .. parts")
+        parts = artifact_parts(name)
         experiment = self._experiment(project_id, writable=writable)
         found = self._mlflow_run(experiment.experiment_id, run_id)
-        return self._local_artifacts(found) / "files" / name
+        root = self._local_artifacts(found) / "files"
+        path = root.joinpath(*parts)
+        if not root.is_relative_to(self._artifact_root) or path.resolve() != path:
+            raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
+        return path
 
     async def put_artifact(self, principal: Principal, project_id: str, run_id: str, name: str, data: bytes) -> None:
         def work() -> None:
             path = self._artifact_path(project_id, run_id, name, writable=True)
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
+            temporary = None
+            try:
+                with NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+                    temporary = Path(handle.name)
+                    handle.write(data)
+                temporary.replace(path)
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
 
         await self._call(principal, work)
 
@@ -1268,7 +1286,7 @@ class MlflowStore:
             root = self._local_artifacts(found) / "files"
             if not root.is_dir():
                 return []
-            return sorted(str(path.relative_to(root)) for path in root.rglob("*") if path.is_file())
+            return sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
 
         return await self._call(principal, work)
 

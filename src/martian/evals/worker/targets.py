@@ -72,6 +72,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from martian._privacy import redact_credentials
 from martian.evals._digits import ascii_digits
 from martian.evals.isolation import TargetProcess, TargetRaised
 from martian.evals.model import MODEL_NAME_LENGTH, Case, Run, Target, digest
@@ -79,6 +80,7 @@ from martian.evals.runner import (
     TargetCallError,
     _check_url,
     _expand,
+    _http_credentials,
     _reply,
     _response_steps,
     _unreachable,
@@ -304,10 +306,15 @@ def http_call(
     (:func:`response_model`)."""
     steps, model_steps = _steps(target_id, target), _model_steps(target_id, target)
 
-    def value_of(name: str) -> str | None:
-        return credentials(principal, target_id, name) if credentials is not None else None
+    def request() -> tuple[str, dict[str, str], tuple[str, ...]]:
+        resolved: set[str] = set()
 
-    def request() -> tuple[str, dict[str, str]]:
+        def value_of(name: str) -> str | None:
+            value = credentials(principal, target_id, name) if credentials is not None else None
+            if value:
+                resolved.add(value)
+            return value
+
         try:
             url = _expand(target.url or "", "target.url", value_of, "the credential")
             _check_url(url)
@@ -317,10 +324,10 @@ def http_call(
             }
         except ValueError as error:  # ConfigError included: both name the setting, never a value
             raise TargetCallError(str(error)) from None
-        return url, headers
+        return url, headers, _http_credentials(url, headers, resolved)
 
     async def call(case: Case) -> Any:
-        url, headers = request()
+        url, headers, private = request()
         body = request_body(target.body, case.inputs, "message", prompt=prompt_text(case.inputs))
         timeout = timeout_seconds + CLIENT_SLACK_SECONDS
         try:
@@ -328,7 +335,10 @@ def http_call(
                 response = await client.post(url, headers=headers, json=body)
         except httpx.HTTPError as error:
             raise _unreachable(error) from None
-        return TargetReply(_reply(response, steps, target.response_mode), response_model(response, target, model_steps))
+        return TargetReply(
+            _reply(response, steps, target.response_mode, private=private),
+            redact_credentials(response_model(response, target, model_steps), private),
+        )
 
     return call
 

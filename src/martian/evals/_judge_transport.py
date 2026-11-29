@@ -38,7 +38,7 @@ from martian.evals._mlflow import (
     provider_instance,
 )
 from martian.evals._pinned_address import AddressPolicy, AddressRefused, pinned_session
-from martian.evals.cache import HIT_KEY, key_address, key_headers
+from martian.evals.cache import HIT_KEY
 
 if TYPE_CHECKING:
     from martian.evals.cache import ModelCallCache
@@ -164,6 +164,20 @@ def _chat_reply(response: requests.Response) -> dict[str, Any]:
     return reply
 
 
+def _gateway_request(
+    provider_name: str, model: str, extra_headers: Mapping[str, str], base_url: str | None
+) -> tuple[Any, str, dict[str, str]]:
+    provider: Any = provider_instance(provider_name, model)
+    endpoint = f"{base_url.rstrip('/')}/chat/completions" if base_url else provider.get_endpoint_url("llm/v1/chat")
+    headers = dict(provider.headers or {})
+    if provider_name == "gateway":
+        headers[MLFLOW_GATEWAY_CALLER_HEADER] = GatewayCaller.JUDGE.value
+        if workspace := get_request_workspace():
+            headers[WORKSPACE_HEADER_NAME] = workspace
+    headers.update(extra_headers)
+    return provider, endpoint, headers
+
+
 def _gateway_completion(
     provider_name: str,
     model: str,
@@ -179,15 +193,7 @@ def _gateway_completion(
     ``address_policy`` the request is made on a pinned connection (:func:`_post_chat_pinned`)."""
     # The pinned helper is annotated with BaseProvider, whose HTTP implementations
     # add the wire adapter and headers used by MLflow's own Gateway judge.
-    provider: Any = provider_instance(provider_name, model)
-    endpoint = f"{base_url.rstrip('/')}/chat/completions" if base_url else provider.get_endpoint_url("llm/v1/chat")
-    headers = dict(provider.headers or {})
-    if provider_name == "gateway":
-        headers[MLFLOW_GATEWAY_CALLER_HEADER] = GatewayCaller.JUDGE.value
-        if workspace := get_request_workspace():
-            headers[WORKSPACE_HEADER_NAME] = workspace
-    # The judge's own headers come last, as MLflow's judges apply extra_headers.
-    headers.update(extra_headers)
+    provider, endpoint, headers = _gateway_request(provider_name, model, extra_headers, base_url)
 
     def send(*, structured: bool) -> dict[str, Any]:
         payload = build_chat_request(prompt, None, schema, structured, params)
@@ -396,17 +402,32 @@ def invoke_response_judge(
 
     if cache is None:
         return fresh()
-    provider, _, _ = _route(
+    provider, model, adapter = _route(
         model_uri, prompt, caller=caller, setting="judge", endpoint=endpoint, address_policy=address_policy
     )
+    if not isinstance(adapter, GatewayAdapter) or address_policy is not None:
+        return fresh()
+    try:
+        _, address, outbound = _gateway_request(provider, model, headers or {}, endpoint)
+        with requests.Session() as transport:
+            prepared = transport.prepare_request(requests.Request("POST", address, headers=outbound))
+            if prepared.url is None:
+                return fresh()
+            proxies = transport.merge_environment_settings(prepared.url, {}, None, None, None)["proxies"]
+    except Exception:
+        # A transport whose effective authority cannot be determined must make a fresh call.
+        return fresh()
     request = _cache_request(
         model_uri=model_uri,
-        provider=provider,
-        endpoint=endpoint,
+        address=prepared.url,
+        proxies=proxies,
         prompt=prompt,
         response_format=response_format,
         inference_params=inference_params,
-        headers=dict(headers or {}),
+        headers={
+            name: value.decode("latin-1") if isinstance(value, bytes) else value
+            for name, value in prepared.headers.items()
+        },
         stage=stage,
         judge_version=judge_version,
     )
@@ -442,23 +463,11 @@ def _stored_judgment(feedback: Feedback) -> dict[str, Any]:
     return {"value": feedback.value, "metadata": metadata}
 
 
-def _judge_address(provider: str, endpoint: str | None) -> str | None:
-    """The address that serves the judge, as a cache key holds it: ``endpoint``, else for the
-    openai provider the base address in the environment as MLflow reads it, else None (the
-    provider's own address, which its name and the model URI fix)."""
-    if endpoint is not None:
-        return key_address(endpoint)
-    if provider == "openai":
-        base = os.environ.get("OPENAI_API_BASE") or os.environ.get("OPENAI_BASE_URL")
-        return key_address(base) if base else None
-    return None
-
-
 def _cache_request(
     *,
     model_uri: str,
-    provider: str,
-    endpoint: str | None,
+    address: str,
+    proxies: Mapping[str, str],
     prompt: list[ChatMessage],
     response_format: type[BaseModel],
     inference_params: dict[str, Any] | None,
@@ -467,16 +476,16 @@ def _cache_request(
     judge_version: str,
 ) -> dict[str, Any]:
     """Everything that decides a judge stage's reply, as its cache key: the model, the address
-    serving it, the messages (the judge's prompt with its criteria, the request and the reply
-    under test), the reply schema, the inference parameters, the headers that are not
-    credentials, the stage and the judge's version. No key and no credential header."""
+    serving it, the effective headers and proxy settings, the messages, reply schema, inference
+    parameters, stage and judge's version. The full request is only used in the keyed digest."""
     return {
         "model": model_uri,
-        "address": _judge_address(provider, endpoint),
+        "address": address,
+        "proxies": dict(proxies),
         "messages": [{"role": message.role, "content": message.content} for message in prompt],
         "schema": response_format.model_json_schema(),
         "inference_params": dict(inference_params or {}),
-        "headers": key_headers(headers),
+        "headers": dict(headers),
         "stage": stage,
         "judge": judge_version,
     }

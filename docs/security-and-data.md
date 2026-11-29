@@ -157,14 +157,10 @@ the run is given `--cache`. With it on, `martian evals run` stores model replies
   entry holds no request, no header and no key, so the case's input appears in it only where the
   reply quotes it. Treat the folder as you treat `results.jsonl`: replies can hold whatever the
   target said.
-- **What the key leaves out.** The key is a digest of the full request, which is never written
-  down. Credentials are not part of it: a header or a query parameter whose name says it holds
-  one (`Authorization`, `Proxy-Authorization`, `Cookie`, and any name that holds `auth`, `key`,
-  `token`, `secret`, `pass`, `credential`, `cookie`, `session` or `signature`, or is `sig`,
-  `code` or `pwd`) is left out, and so is a user name or password in an address; a judge's key is
-  never read into it. Other header values are part of it as sent, with `${NAME}` read from the
-  environment, so a secret kept in a header whose name says nothing of it, such as
-  `X-Customer: ${CUSTOMER_SECRET}`, enters the digest: name such headers for what they hold.
+- **Credential scope.** The request and its effective credentials are used only in an HMAC with
+  a private, owner-only key in the cache folder. A changed credential or authority misses the cache.
+  Judge calls whose scope cannot be established bypass the cache. Resolved HTTP target credentials
+  are removed from responses before they reach scoring, evidence or the cache.
 - **Errors are never stored**, so a cached entry is always a reply the model gave.
 - **Replayed results are marked.** A run that used the cache says so in `summary.json`, the
   printed summary, the pull-request comment and the recorded run's `provenance.cache`, with how

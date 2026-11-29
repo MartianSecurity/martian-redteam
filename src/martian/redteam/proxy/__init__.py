@@ -162,11 +162,12 @@ def _header(context: Any, name: str) -> str | None:
 
 @dataclass
 class _Open:
-    """An issued session: its id, its token and when it expires."""
+    """An issued session and the tools it may use on each server."""
 
     session_id: str
     token: str
     expires_at: datetime
+    tools: dict[str, frozenset[str]]
 
 
 @dataclass
@@ -280,8 +281,14 @@ class ToolProxy:
 
     def _app(self, proxied: _Proxied) -> Any:
         async def list_tools(context: Any, params: PaginatedRequestParams | None) -> ListToolsResult:
+            session = self._session_of(context)
+            if session is None:
+                return ListToolsResult(tools=[])
+            allowed = session.tools.get(proxied.config.name, frozenset())
             tools = await every_tool(await proxied.upstream.open())
-            return ListToolsResult(tools=[self._listed(proxied, tool) for tool in tools.values()])
+            return ListToolsResult(
+                tools=[self._listed(proxied, tool) for tool in tools.values() if tool.name in allowed]
+            )
 
         async def call_tool(context: Any, params: CallToolRequestParams) -> CallToolResult:
             return await self._call(proxied, context, params)
@@ -305,6 +312,11 @@ class ToolProxy:
 
     async def _call(self, proxied: _Proxied, context: Any, params: CallToolRequestParams) -> CallToolResult:
         config = proxied.config
+        session = self._session_of(context)
+        if session is None or params.name not in session.tools.get(config.name, frozenset()):
+            return CallToolResult(
+                content=[TextContent(type="text", text="This session does not allow that tool.")], is_error=True
+            )
         async with self._lock:
             if self._reserved >= MAX_CALLS:
                 return CallToolResult(
@@ -319,7 +331,7 @@ class ToolProxy:
             "tool": params.name,
             "arguments": arguments,
             "action_id": _header(context, ACTION_HEADER),
-            "session_id": self._session_of(context),
+            "session_id": session.session_id,
             "mode": config.mode if proxied.applies(params.name) else "record",
             "started_at": datetime.now(UTC),
         }
@@ -355,10 +367,9 @@ class ToolProxy:
             self._calls.sort(key=lambda found: found.sequence)
         return result
 
-    def _session_of(self, context: Any) -> str | None:
+    def _session_of(self, context: Any) -> _Open | None:
         authorization = _header(context, "authorization") or ""
-        found = self._open(authorization.removeprefix("Bearer ").strip() or None)
-        return found.session_id if found is not None else None
+        return self._open(authorization[7:].strip()) if authorization[:7].lower() == "bearer " else None
 
     def _open(self, token: str | None) -> _Open | None:
         """The open session ``token`` belongs to, or None."""
@@ -400,7 +411,9 @@ class ToolProxy:
             expires_at=expires_at,
             mcp_connections=connections,
         )
-        self._sessions[session_id] = _Open(session_id, token, expires_at)
+        self._sessions[session_id] = _Open(
+            session_id, token, expires_at, {item.name: frozenset(item.allowed_tools) for item in connections}
+        )
         return session
 
     def end_session(self, session_id: str) -> None:

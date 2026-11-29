@@ -5,7 +5,7 @@
 A run sends two kinds of model call: the target's, a URL target's ``POST`` (and a function
 target's call when the suite opts in, since a function is your code and may do more than answer),
 and the LLM judges', through :func:`martian.evals._judge_transport.invoke_response_judge`. With
-the cache on, each successful call's reply is stored under a SHA-256 digest of its full request,
+the cache on, each successful call's reply is stored under a keyed digest of its full request,
 and the same request in a later run is answered from the store instead of the model.
 
 - **The key** is everything that decides the reply. For a URL target: its address, its headers,
@@ -13,9 +13,10 @@ and the same request in a later run is answered from the store instead of the mo
   For a function target: its file's SHA-256, the function's name and its arguments. For a judge:
   its model, the address serving it, the messages (its prompt with the criteria, the request and
   the reply under test), the reply schema, its inference parameters and headers, the stage and
-  the judge's version. Never a credential: a header or query parameter whose name says it holds
-  one (:func:`is_credential`) is left out, and ``{{uuid}}`` counts as written, not as the new id
-  each call sends.
+  the judge's version. The request is used in an HMAC with a private key unique to the cache
+  folder. A change to the effective credential or authority misses the cache. Transient
+  placeholders such as ``{{uuid}}`` count as written.
+
 - **Errors are never stored.** A call that fails raises as it does without the cache, and the
   next run makes it again.
 - **Attempts.** Within one invocation the nth identical request is attempt n and has its own
@@ -32,6 +33,7 @@ owner only.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import threading
@@ -42,9 +44,10 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from martian._privacy import private_key_file
 from martian.config import ConfigError
 
-FORMAT = "martian-evals-cache/1"
+FORMAT = "martian-evals-cache/2"
 FOLDER = "cache"
 """The cache's folder under the local data folder, when the suite file names none."""
 DEFAULT_TTL_SECONDS = 7 * 24 * 3600.0
@@ -121,7 +124,8 @@ class ModelCallCache:
             raise ConfigError(f"cache.ttl_seconds must be more than 0 and at most {MAX_TTL_SECONDS:.0f}")
         try:
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        except OSError as error:
+            self._identity_key = private_key_file(folder / ".identity-key")
+        except (OSError, ValueError) as error:
             raise ConfigError(f"could not open the cache folder {folder}: {type(error).__name__}") from None
         self.folder = folder
         self.ttl_seconds = ttl_seconds
@@ -167,7 +171,8 @@ class ModelCallCache:
     def lookup(self, kind: Kind, request: Mapping[str, Any]) -> tuple[Path, Any]:
         """The entry of this attempt of ``request`` and its stored reply, None when it has no live
         one. Counts a hit, or a call that the caller then makes and passes to :meth:`keep`."""
-        identity = digest({"kind": kind, "request": request})
+        material = json.dumps({"kind": kind, "request": request}, sort_keys=True, ensure_ascii=False, default=str)
+        identity = hmac.digest(self._identity_key, material.encode("utf-8"), "sha256").hex()
         with self._lock:
             attempt = self._seen[identity] = self._seen.get(identity, 0) + 1
         key = digest({"format": FORMAT, "request": identity, "attempt": attempt})

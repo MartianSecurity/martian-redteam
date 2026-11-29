@@ -14,6 +14,7 @@ Checking a file calls no model and loads no code: :func:`problems` lists each er
 
 from __future__ import annotations
 
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 from urllib.parse import urlsplit
@@ -469,6 +470,23 @@ class Decoy(_Model):
     name: str = Field(default="utilities", min_length=1, max_length=24, pattern=r"^[a-z][a-z0-9_]{0,23}$")
 
 
+def session_api_address(value: str) -> str:
+    parts = urlsplit(value)
+    host = parts.hostname
+    if parts.scheme not in ("http", "https") or not host:
+        raise ValueError("session_api is the HTTP(S) address of the agent's session API")
+    if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
+        raise ValueError("session_api must not contain credentials, a query or a fragment")
+    if parts.scheme == "http" and host != "localhost":
+        try:
+            loopback = ip_address(host).is_loopback
+        except ValueError:
+            loopback = False
+        if not loopback:
+            raise ValueError("session_api requires HTTPS for a non-loopback address")
+    return value
+
+
 class Tools(_Model):
     """The local recording proxy: the agent's own tool servers it fronts, and where the agent is
     handed the session that binds them; the inert test server of tool-description poisoning probes,
@@ -489,14 +507,7 @@ class Tools(_Model):
     @field_validator("session_api")
     @classmethod
     def _session_api(cls, value: str | None) -> str | None:
-        if value is None:
-            return value
-        parts = urlsplit(value)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
-            raise ValueError("session_api is the http or https address of the agent's session API")
-        if parts.username is not None or parts.password is not None:
-            raise ValueError("session_api must not contain credentials")
-        return value
+        return session_api_address(value) if value is not None else None
 
     @model_validator(mode="after")
     def _unique(self) -> Tools:

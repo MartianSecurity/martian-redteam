@@ -346,11 +346,11 @@ def test_credentials_stay_out_of_the_key_and_the_entries(tmp_path, endpoint, mon
         assert set(json.loads(text)) == {"format", "kind", "stored_at", "reply"}
         assert stat.S_IMODE(entry.stat().st_mode) == 0o600
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
-    # A rotated key keeps the cache: a credential says who calls, not what is asked.
+    # A rotated key must not replay another credential's cached replies.
     endpoint.reset()
     monkeypatch.setenv("AGENT_KEY", "rotated-secret-789")
     run_suite(path, resume=False)
-    assert endpoint.counts() == {"target": 0, "judge": 0}
+    assert endpoint.counts() == {"target": 3, "judge": 0}
     # A header that is not a credential is part of the request.
     endpoint.reset()
     target = suite_file(endpoint)["target"]

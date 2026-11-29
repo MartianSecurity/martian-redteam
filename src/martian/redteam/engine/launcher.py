@@ -25,7 +25,10 @@ each finished attempt whose fingerprint is unchanged is kept and the rest run ag
 from __future__ import annotations
 
 import asyncio
+import hmac
+import json
 import os
+import secrets
 from collections.abc import Iterator, Mapping
 from contextlib import AsyncExitStack, ExitStack, contextmanager
 from pathlib import Path
@@ -34,6 +37,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
+from martian._privacy import private_key_file
 from martian.config import ConfigError
 from martian.evals.local_targets import KEY_REFERENCE, LocalTargets
 from martian.evals.server.principal import Principal
@@ -52,7 +56,7 @@ from martian.redteam.engine.runs import (
     unsupported,
 )
 from martian.redteam.engine.service import ServiceSelectionError
-from martian.redteam.model import RedteamRun
+from martian.redteam.model import LOCAL_LAUNCH_SIGNATURE, RedteamRun
 from martian.redteam.runfile import RunFile
 from martian.redteam.server import RunStart
 from martian.redteam.server.push import CLIENT_EXECUTED
@@ -69,11 +73,9 @@ class _ActiveSession(HTTPException):
     """A local or cross-process session still holds the run."""
 
 
-def _saved_local_launch(provenance: object) -> dict[str, Any] | None:
-    if not isinstance(provenance, dict) or provenance.get("execution") == CLIENT_EXECUTED:
-        return None
-    launch = provenance.get("launch")
-    return launch if isinstance(launch, dict) and isinstance(launch.get("run_file"), dict) else None
+def local_launch_key(home: Path) -> bytes:
+    """Keep the local launch key across restarts, outside the portable data format."""
+    return private_key_file(home / "redteam-launch.key")
 
 
 class LocalLauncher:
@@ -87,12 +89,31 @@ class LocalLauncher:
         base_dir: str | Path | None = None,
         environ: Mapping[str, str] | None = None,
         targets: LocalTargets | None = None,
+        launch_key: bytes | None = None,
     ) -> None:
         self.store = RedteamStore(records)
         self.base_dir = Path(base_dir) if base_dir is not None else Path.cwd()
         self.environ = environ
         self.targets = targets
+        self._launch_key = launch_key if launch_key is not None else secrets.token_bytes(32)
         self.tasks: dict[tuple[str, str], asyncio.Task[None]] = {}
+
+    def _sign_launch(self, principal: Principal, project_id: str, run_id: str, launch: dict[str, Any]) -> str:
+        data = json.dumps([principal.organisation_id, project_id, run_id, launch], sort_keys=True).encode()
+        return hmac.digest(self._launch_key, data, "sha256").hex()
+
+    def _saved_launch(
+        self, principal: Principal, project_id: str, run_id: str, provenance: object
+    ) -> dict[str, Any] | None:
+        if not isinstance(provenance, dict) or provenance.get("execution") == CLIENT_EXECUTED:
+            return None
+        launch, signature = provenance.get("launch"), provenance.get(LOCAL_LAUNCH_SIGNATURE)
+        if not isinstance(launch, dict) or not isinstance(launch.get("run_file"), dict):
+            return None
+        if not isinstance(signature, str) or not signature.isascii():
+            return None
+        expected = self._sign_launch(principal, project_id, run_id, launch)
+        return launch if hmac.compare_digest(signature, expected) else None
 
     def _environ(self, target_id: str | None, run_file: RunFile) -> Mapping[str, str]:
         """Where ``${NAME}`` in the target is read from: the launcher's environment and, for a run
@@ -113,9 +134,13 @@ class LocalLauncher:
             environ[KEY_REFERENCE] = key
         return environ
 
-    def _orphan(self, run: RedteamRun) -> bool:
+    def _orphan(self, principal: Principal, run: RedteamRun) -> bool:
         """A run a launcher started that is still ``running`` with no task here: its server stopped."""
-        return run.state == "running" and "launch" in run.provenance and (run.project_id, run.id) not in self.tasks
+        return (
+            run.state == "running"
+            and (run.project_id, run.id) not in self.tasks
+            and self._saved_launch(principal, run.project_id, run.id, run.provenance) is not None
+        )
 
     def _run_file(self, mapping: dict[str, Any]) -> RunFile:
         run_file = RunFile.model_validate(mapping)
@@ -197,7 +222,10 @@ class LocalLauncher:
 
             async def keep(run: RedteamRun) -> None:
                 kept = for_report(run, policy=service.redaction_policy)
-                kept = kept.model_copy(update={"provenance": {**kept.provenance, "launch": launch}})
+                signature = self._sign_launch(principal, kept.project_id, kept.id, launch)
+                kept = kept.model_copy(
+                    update={"provenance": {**kept.provenance, "launch": launch, LOCAL_LAUNCH_SIGNATURE: signature}}
+                )
                 await self.store.save(kept, principal=principal)
 
             engine = Engine(
@@ -274,7 +302,7 @@ class LocalLauncher:
             run = await self.store.get(project_id, run_id, principal=principal)
             if run is None:
                 raise HTTPException(404, "Red team run not found")
-            if self._orphan(run):
+            if self._orphan(principal, run):
                 run = finished(
                     run.model_copy(
                         update={
@@ -300,14 +328,13 @@ class LocalLauncher:
                 earlier = await self.store.get(project_id, run_id, principal=principal)
                 if earlier is None:
                     raise HTTPException(404, "Red team run not found")
-                launch = _saved_local_launch(earlier.provenance)
+                launch = self._saved_launch(principal, project_id, run_id, earlier.provenance)
                 if launch is None:
                     raise HTTPException(
                         409,
-                        "This run was not started here, so its run file is not kept: "
-                        f"resume it with martian redteam run FILE --resume {run_id}",
+                        "This run has no verified local launch. Start a new run from its original run file.",
                     )
-                if earlier.state not in RESUMABLE and not self._orphan(earlier):
+                if earlier.state not in RESUMABLE and not self._orphan(principal, earlier):
                     raise HTTPException(409, RESUME_STATE_DETAIL.format(state=earlier.state))
                 request = RunStart(project_id=project_id, run_file=launch["run_file"], request_id=run_id)
                 return await self._launch(
@@ -320,7 +347,8 @@ class LocalLauncher:
                 record is not None
                 and record.kind == "redteam"
                 and record.state == "completed"
-                and _saved_local_launch(redteam_header(record).get("provenance")) is not None
+                and self._saved_launch(principal, project_id, run_id, redteam_header(record).get("provenance"))
+                is not None
             ):
                 raise HTTPException(409, RESUME_STATE_DETAIL.format(state=record.state)) from None
             raise

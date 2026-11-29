@@ -39,7 +39,10 @@ import asyncio
 import hashlib
 import json
 import os
+import stat
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -88,7 +91,7 @@ from martian.evals.records import (
     Threshold,
     ThresholdStatus,
 )
-from martian.evals.store import StoreError
+from martian.evals.store import StoreError, artifact_parts
 
 if TYPE_CHECKING:
     from martian.evals.records import RecordStore
@@ -339,33 +342,124 @@ def export_line(project_id: str, **objects: Any) -> dict[str, Any]:
     return {"project_id": project_id, **{key: _json(value) for key, value in objects.items()}}
 
 
-def _write_json(path: Path, value: Any) -> None:
-    """Write ``path`` whole or not at all."""
-    partial = path.with_name(path.name + ".partial")
-    with partial.open("w", encoding="utf-8") as handle:
-        json.dump(value, handle, ensure_ascii=False, indent=2)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(partial, path)
+class _ExportFolder:
+    """The pinned output directory. Every child is opened relative to this directory descriptor."""
+
+    def __init__(self, path: Path, *, parent: _ExportFolder | None = None) -> None:
+        self.path = path
+        self.fd: int | None = None
+        if os.name == "posix":
+            directory = parent.entry(path.name) if parent is not None else path
+            fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent.fd if parent else None)
+            info = os.fstat(fd)
+            if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & (0o077 if parent is None else 0o022):
+                os.close(fd)
+                raise ExportError(f"{path} must be an owner-only export folder")
+            self.fd = fd
+        elif not path.is_dir() or path.is_symlink():
+            raise ExportError(f"{path} must be a regular export folder")
+
+    def __enter__(self) -> _ExportFolder:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        if self.fd is not None:
+            os.close(self.fd)
+
+    def lock(self) -> None:
+        if self.fd is not None:
+            import fcntl
+
+            try:
+                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ExportError(f"another export is using {self.path}") from None
+
+    def entry(self, name: str) -> Path | str:
+        return name if self.fd is not None else self.path / name
+
+    def entries(self) -> list[str]:
+        return os.listdir(self.fd if self.fd is not None else self.path)
+
+    def child(self, name: str) -> _ExportFolder:
+        with suppress(FileExistsError):
+            os.mkdir(self.entry(name), 0o700, dir_fd=self.fd)
+        return _ExportFolder(self.path / name, parent=self)
+
+    def open(self, name: str, mode: str, *, create: bool = False) -> IO[bytes]:
+        entry = self.entry(name)
+        flags = os.O_RDWR if "+" in mode or "w" in mode else os.O_RDONLY
+        flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        info = None if create else os.stat(entry, dir_fd=self.fd, follow_symlinks=False)
+        if info is not None and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1):
+            raise ExportError(f"{self.path / name} is not an unlinked regular export file")
+        if create:
+            flags |= os.O_CREAT | os.O_EXCL
+        fd = os.open(entry, flags, 0o600, dir_fd=self.fd)
+        actual = os.fstat(fd)
+        if (
+            not stat.S_ISREG(actual.st_mode)
+            or actual.st_nlink != 1
+            or (info is not None and not os.path.samestat(info, actual))
+        ):
+            os.close(fd)
+            raise ExportError(f"{self.path / name} changed while it was opened")
+        return os.fdopen(fd, mode)
+
+    def read(self, name: str) -> bytes:
+        with self.open(name, "rb") as handle:
+            return handle.read()
+
+    def unlink(self, name: str) -> None:
+        os.unlink(self.entry(name), dir_fd=self.fd)
+
+    def write(self, name: str, data: bytes) -> None:
+        temporary = f".{name}.{uuid.uuid4().hex}.partial"
+        handle = self.open(temporary, "wb", create=True)
+        try:
+            with handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(self.entry(temporary), self.entry(name), src_dir_fd=self.fd, dst_dir_fd=self.fd)
+        finally:
+            with suppress(FileNotFoundError):
+                self.unlink(temporary)
+
+
+def _write_json(folder: _ExportFolder, name: str, value: Any) -> None:
+    folder.write(name, json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
 class _Files:
-    """The export's files, appended to. ``sizes`` and ``lines`` are each file's length and line
-    count; on opening, each file is cut back to the length given, the end of the last finished
-    step."""
+    """Appended records, rewound to the last finished step on resume."""
 
-    def __init__(self, folder: Path, sizes: dict[str, int], lines: dict[str, int]) -> None:
+    def __init__(
+        self, folder: _ExportFolder, artifacts: _ExportFolder, sizes: dict[str, int], lines: dict[str, int]
+    ) -> None:
         self.folder = folder
+        self.artifacts = artifacts
         self.sizes = dict(sizes)
         self.lines = dict(lines)
         self._handles: dict[str, IO[bytes]] = {}
-        for name in FILES:
-            path = folder / name
-            path.touch()
-            if path.stat().st_size < self.sizes[name]:
-                raise ExportError(f"{path} is shorter than the export in progress wrote it; start a new export")
-            os.truncate(path, self.sizes[name])
-            self._handles[name] = path.open("ab")
+        try:
+            for name in FILES:
+                size = self.sizes[name]
+                try:
+                    handle = folder.open(name, "r+b")
+                except FileNotFoundError:
+                    if size:
+                        raise ExportError(f"{folder.path / name} is missing; start a new export") from None
+                    handle = folder.open(name, "w+b", create=True)
+                self._handles[name] = handle
+                if os.fstat(handle.fileno()).st_size < size:
+                    raise ExportError(f"{folder.path / name} is shorter than the export wrote; start a new export")
+            for name, handle in self._handles.items():
+                handle.truncate(self.sizes[name])
+                handle.seek(self.sizes[name])
+        except BaseException:
+            self.close()
+            raise
 
     def write(self, name: str, line: dict[str, Any]) -> None:
         data = json.dumps(line, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
@@ -376,14 +470,11 @@ class _Files:
     def artifact(self, data: bytes) -> str:
         """Keep a run artifact as ``artifacts/<sha256>``; the same content is kept once."""
         sha = hashlib.sha256(data).hexdigest()
-        path = self.folder / ARTIFACTS / sha
-        if not path.is_file():
-            partial = path.with_name(sha + ".partial")
-            with partial.open("wb") as handle:
-                handle.write(data)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(partial, path)
+        try:
+            with self.artifacts.open(sha, "rb"):
+                pass
+        except FileNotFoundError:
+            self.artifacts.write(sha, data)
         return sha
 
     def commit(self) -> None:
@@ -396,26 +487,44 @@ class _Files:
             handle.close()
 
 
-def _start(folder: Path, principal: Principal) -> tuple[dict[str, Any], dict[str, Any]] | None:
+def _start(folder: _ExportFolder, principal: Principal) -> tuple[dict[str, Any], dict[str, Any]] | None:
     """The plan and progress of the export in progress in ``folder``, or None to start one.
     A complete export, or a folder that holds anything else, is refused."""
-    if (folder / MANIFEST).exists():
-        raise ExportError(f"{folder} already holds a complete export; choose a new folder")
-    if (folder / PROGRESS).is_file():
+    entries = folder.entries()
+    if MANIFEST in entries:
+        raise ExportError(f"{folder.path} already holds a complete export; choose a new folder")
+    if PROGRESS in entries:
+        if folder.fd is None:
+            raise ExportError("resuming an export requires filesystem directory descriptors; start a new export")
         try:
-            plan = json.loads((folder / PLAN).read_text(encoding="utf-8"))
-            progress = json.loads((folder / PROGRESS).read_text(encoding="utf-8"))
+            plan = json.loads(folder.read(PLAN))
+            progress = json.loads(folder.read(PROGRESS))
         except (OSError, ValueError):
-            raise ExportError(f"the export in progress in {folder} cannot be read; start a new export") from None
-        if (plan.get("format"), plan.get("version")) != (FORMAT, VERSION):
-            raise ExportError(f"{folder} holds an export in another format; start a new export")
+            raise ExportError(f"the export in progress in {folder.path} cannot be read; start a new export") from None
+        if not isinstance(plan, dict) or (plan.get("format"), plan.get("version")) != (FORMAT, VERSION):
+            raise ExportError(f"{folder.path} holds an export in another format; start a new export")
         if plan.get("sharing_policy") != SHARING_POLICY:
-            raise ExportError(f"{folder} was started with a different credential policy; choose a new export folder")
+            raise ExportError(
+                f"{folder.path} was started with a different credential policy; choose a new export folder"
+            )
         if plan.get("organisation_id") != principal.organisation_id:
             raise ExportError(f"the export in progress in {folder} is another organisation's")
+        if (
+            not isinstance(progress, dict)
+            or any(
+                not isinstance(progress.get(key), dict)
+                or any(type(progress[key].get(name)) is not int or progress[key][name] < 0 for name in FILES)
+                for key in ("sizes", "lines")
+            )
+            or type(progress.get("step")) is not int
+            or not 0 <= progress["step"] <= len(_steps(plan))
+        ):
+            raise ExportError(f"the export progress in {folder.path} is invalid; start a new export")
         return plan, progress
-    if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
-        raise ExportError(f"{folder} is not an empty folder and holds no export in progress; choose an empty folder")
+    if entries:
+        raise ExportError(
+            f"{folder.path} is not an empty folder and holds no export in progress; choose an empty folder"
+        )
     return None
 
 
@@ -459,11 +568,20 @@ async def export_data(store: EvalStore, records: RecordStore, principal: Princip
     """Export everything the principal's organisation (or the single local user) holds in the
     store and the record store into ``folder``: a new or empty folder, or the folder of an export
     that was interrupted, which this resumes."""
-    folder = folder.expanduser().resolve()
+    folder = folder.expanduser().absolute()
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with _ExportFolder(folder) as opened:
+            opened.lock()
+            return await _export(store, records, principal, opened)
+    except OSError as error:
+        raise ExportError(f"could not use export folder {folder}: {type(error).__name__}") from None
+
+
+async def _export(store: EvalStore, records: RecordStore, principal: Principal, folder: _ExportFolder) -> ExportSummary:
     found = _start(folder, principal)
     resumed = found is not None
     if found is None:
-        (folder / ARTIFACTS).mkdir(parents=True, exist_ok=True)
         plan = await _plan(store, records, principal)
         progress: dict[str, Any] = {
             "step": 0,
@@ -471,12 +589,25 @@ async def export_data(store: EvalStore, records: RecordStore, principal: Princip
             "sizes": dict.fromkeys(FILES, 0),
             "lines": dict.fromkeys(FILES, 0),
         }
-        _write_json(folder / PLAN, plan)
-        _write_json(folder / PROGRESS, progress)
+        _write_json(folder, PLAN, plan)
+        _write_json(folder, PROGRESS, progress)
     else:
         plan, progress = found
-        (folder / ARTIFACTS).mkdir(exist_ok=True)
-    files = _Files(folder, progress["sizes"], progress["lines"])
+    with folder.child(ARTIFACTS) as artifacts:
+        return await _write_export(store, records, principal, folder, artifacts, plan, progress, resumed)
+
+
+async def _write_export(
+    store: EvalStore,
+    records: RecordStore,
+    principal: Principal,
+    folder: _ExportFolder,
+    artifacts: _ExportFolder,
+    plan: dict[str, Any],
+    progress: dict[str, Any],
+    resumed: bool,
+) -> ExportSummary:
+    files = _Files(folder, artifacts, progress["sizes"], progress["lines"])
     try:
         steps = _steps(plan)
         runs = {project["id"]: set(project["runs"]) for project in plan["projects"]}
@@ -493,7 +624,7 @@ async def export_data(store: EvalStore, records: RecordStore, principal: Princip
                         break
                     files.commit()
                     progress = {**progress, "cursor": cursor, "sizes": dict(files.sizes), "lines": dict(files.lines)}
-                    _write_json(folder / PROGRESS, progress)
+                    _write_json(folder, PROGRESS, progress)
             elif kind == "prompts":
                 await _prompts(store, principal, files)
             elif kind == "project":
@@ -511,11 +642,11 @@ async def export_data(store: EvalStore, records: RecordStore, principal: Princip
                 "sizes": dict(files.sizes),
                 "lines": dict(files.lines),
             }
-            _write_json(folder / PROGRESS, progress)
+            _write_json(folder, PROGRESS, progress)
     finally:
         files.close()
     manifest = _finish(folder, plan, files)
-    return ExportSummary(folder=folder, resumed=resumed, manifest=manifest)
+    return ExportSummary(folder=folder.path, resumed=resumed, manifest=manifest)
 
 
 async def _prompts(store: EvalStore, principal: Principal, files: _Files) -> None:
@@ -766,30 +897,34 @@ async def _traces(
     return page.next_cursor
 
 
-def _digest(path: Path) -> tuple[str, int, int]:
+def _digest(path: Path | IO[bytes]) -> tuple[str, int, int]:
     """A file's SHA-256, size and line count."""
     sha, size, lines = hashlib.sha256(), 0, 0
-    with path.open("rb") as handle:
-        while chunk := handle.read(1 << 20):
-            sha.update(chunk)
-            size += len(chunk)
-            lines += chunk.count(b"\n")
+    if isinstance(path, Path):
+        with path.open("rb") as handle:
+            return _digest(handle)
+    while chunk := path.read(1 << 20):
+        sha.update(chunk)
+        size += len(chunk)
+        lines += chunk.count(b"\n")
     return sha.hexdigest(), size, lines
 
 
-def _finish(folder: Path, plan: dict[str, Any], files: _Files) -> dict[str, Any]:
+def _finish(folder: _ExportFolder, plan: dict[str, Any], files: _Files) -> dict[str, Any]:
     """Write the manifest, which makes the export complete, and remove the progress files."""
     entries = {}
     for name in FILES:
-        sha, size, lines = _digest(folder / name)
+        with folder.open(name, "rb") as handle:
+            sha, size, lines = _digest(handle)
         if (size, lines) != (files.sizes[name], files.lines[name]):
-            raise ExportError(f"{folder / name} changed while the export wrote it; start a new export")
+            raise ExportError(f"{folder.path / name} changed while the export wrote it; start a new export")
         entries[name] = {"lines": lines, "bytes": size, "sha256": sha}
     stored: dict[str, int] = {}
     for _, line in _read(folder, "artifacts.jsonl"):
         stored[line["sha256"]] = line["size"]
-    for leftover in (folder / ARTIFACTS).glob("*.partial"):
-        leftover.unlink()
+    for leftover in files.artifacts.entries():
+        if leftover.endswith(".partial"):
+            files.artifacts.unlink(leftover)
     manifest = {
         "format": FORMAT,
         "version": VERSION,
@@ -802,17 +937,17 @@ def _finish(folder: Path, plan: dict[str, Any], files: _Files) -> dict[str, Any]
         "files": entries,
         "artifacts": {"files": len(stored), "bytes": sum(stored.values())},
     }
-    _write_json(folder / MANIFEST, manifest)
-    (folder / PROGRESS).unlink()
-    (folder / PLAN).unlink()
+    _write_json(folder, MANIFEST, manifest)
+    folder.unlink(PROGRESS)
+    folder.unlink(PLAN)
     return manifest
 
 
 # --- reading an export ---------------------------------------------------------------------------
 
 
-def _read(folder: Path, name: str) -> Iterator[tuple[int, dict[str, Any]]]:
-    with (folder / name).open("rb") as handle:
+def _read(folder: Path | _ExportFolder, name: str) -> Iterator[tuple[int, dict[str, Any]]]:
+    with folder.open(name, "rb") if isinstance(folder, _ExportFolder) else (folder / name).open("rb") as handle:
         for number, raw in enumerate(handle, 1):
             try:
                 line = json.loads(raw)
@@ -865,12 +1000,25 @@ def read_manifest(folder: Path) -> dict[str, Any]:
             raise ExportError(f"{folder / name} is not the file the export wrote: its size or SHA-256 differs")
     for number, line in _read(folder, "artifacts.jsonl"):
         sha = str(line.get("sha256", ""))
+        _portable_artifact_name(line, number)
         artifact = folder / ARTIFACTS / sha
         if len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha) or not artifact.is_file():
             raise ExportError(f"artifacts.jsonl line {number} names an artifact the export does not hold")
         if hashlib.sha256(artifact.read_bytes()).hexdigest() != sha:
             raise ExportError(f"{artifact} is not the artifact the export wrote: its SHA-256 differs")
     return manifest
+
+
+def _portable_artifact_name(line: dict[str, Any], number: int) -> str:
+    name = line.get("name")
+    if isinstance(name, str):
+        try:
+            artifact_parts(name)
+        except StoreError:
+            pass
+        else:
+            return name
+    raise ExportError(f"artifacts.jsonl line {number} does not name a portable artifact path")
 
 
 # --- importing an export ---------------------------------------------------------------------------
@@ -1037,6 +1185,8 @@ async def _import(
     store: EvalStore, records: RecordStore, principal: Principal, folder: Path, manifest: dict[str, Any]
 ) -> ImportSummary:
     projects = [project for _, project in _objects(folder, "projects.jsonl", "project", Project)]
+    for _ in _archive_runs(folder):
+        pass
     await _refuse_data(store, records, principal, projects)
     refs = References()
     await _import_prompts(store, principal, folder)
@@ -1071,9 +1221,11 @@ async def _import(
     await _import_queues(store, principal, folder)
     for number, line in _read(folder, "artifacts.jsonl"):
         data = (folder / ARTIFACTS / str(line["sha256"])).read_bytes()
-        if not isinstance(line.get("run_id"), str) or not isinstance(line.get("name"), str):
+        if not isinstance(line.get("run_id"), str):
             raise ExportError(f"artifacts.jsonl line {number} names no run or artifact")
-        await store.put_artifact(principal, line["project_id"], line["run_id"], line["name"], data)
+        await store.put_artifact(
+            principal, line["project_id"], line["run_id"], _portable_artifact_name(line, number), data
+        )
     await _import_drafts(records, principal, folder, refs)
     for project_id, view in _objects(folder, "views.jsonl", "view", SavedView):
         await records.save_view(principal, project_id, view)
@@ -1141,15 +1293,21 @@ async def _import_manifests(records: RecordStore, principal: Principal, folder: 
             await records.finish_publication(principal, project_id, manifest.id, str(dataset_id))
 
 
+def _archive_runs(folder: Path) -> Iterator[tuple[str, Run, Run | None]]:
+    for number, line in _read(folder, "runs.jsonl"):
+        run = _model(Run, line.get("run"), "runs.jsonl", number)
+        native = _model(Run, line["store_run"], "runs.jsonl", number) if line.get("store_run") is not None else None
+        if run.kind != "eval" or (native is not None and native.kind != "eval"):
+            raise ExportError(f"runs.jsonl line {number}: the archive can only contain Evals runs")
+        yield line["project_id"], run, native
+
+
 async def _import_runs(
     store: EvalStore, records: RecordStore, principal: Principal, folder: Path, refs: References
 ) -> None:
     """Each run in the store, then in the record store pointing at it."""
-    for number, line in _read(folder, "runs.jsonl"):
-        project_id = line["project_id"]
-        run = _model(Run, line.get("run"), "runs.jsonl", number)
-        if line.get("store_run") is not None:
-            native = _model(Run, line["store_run"], "runs.jsonl", number)
+    for project_id, run, native in _archive_runs(folder):
+        if native is not None:
             started = await store.start_run(principal, native)
             if native.state not in UNFINISHED and native.finished_at is not None:
                 await store.finish_run(principal, project_id, native.id, state=native.state, counts=native.counts)

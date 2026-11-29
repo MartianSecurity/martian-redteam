@@ -47,8 +47,9 @@ With `target_id`, the run file must reach the target at the target's own address
 
 Every run the launcher starts keeps the original run file and target ID under `provenance.launch`
 in the local store and makes relative target file paths absolute. Use environment references for
-keys in the run file. The launcher uses this configuration for resume. Reports and pushes omit it,
-and the launcher refuses to resume client-executed runs received by push. Each finished attempt
+keys in the run file. The launcher signs the saved configuration with a local key and verifies it before resume. Reports
+and pushes omit both. Older records without a verified local launch remain readable. Start a new
+run from the original run file to continue using the local launcher. Each finished attempt
 whose fingerprint is unchanged is kept. Cumulative recorded spend still counts against the budget.
 A run that is still `running` in another session, already completed, or lacks local launch
 configuration returns `409`. If `martian ui` stopped while a run was running, `stop` records

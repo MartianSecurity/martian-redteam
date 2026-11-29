@@ -1116,7 +1116,7 @@ async def test_what_an_export_and_an_import_refuse(tmp_path):
 
     with pytest.raises(ExportError, match="already holds a complete export"):
         await export_data(store, records, ORG_A, folder)
-    (tmp_path / "busy").mkdir()
+    (tmp_path / "busy").mkdir(mode=0o700)
     (tmp_path / "busy" / "notes.txt").write_text("mine", encoding="utf-8")
     with pytest.raises(ExportError, match="not an empty folder"):
         await export_data(store, records, ORG_A, tmp_path / "busy")

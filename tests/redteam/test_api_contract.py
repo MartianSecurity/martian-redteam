@@ -14,7 +14,7 @@ from jsonschema import Draft202012Validator
 from martian.evals.records.sql import SqlRecordStore
 from martian.evals.server.dependencies import current_principal
 from martian.evals.server.entitlements import COMMUNITY, ENTERPRISE
-from martian.evals.server.principal import SINGLE_USER
+from martian.evals.server.principal import SINGLE_USER, Principal
 from martian.redteam.model.maps import from_risk_assessment
 from martian.redteam.server import router
 from martian.redteam.server.contract import (
@@ -197,6 +197,17 @@ def test_annotating_a_finding_keeps_the_note_and_the_status(served):
     stored = client.get("/v1/redteam/runs/rt-1/findings").json()["items"][0]
     assert stored["annotations"][0]["comment"] == "Fixed in 2.3"
     assert client.post(f"/v1/redteam/runs/rt-1/findings/{finding}/annotations", json={}).status_code == 422
+
+
+def test_a_viewer_can_read_a_finding_but_cannot_annotate(served):
+    client, run = served
+    client.app.dependency_overrides[current_principal] = lambda: Principal(
+        SINGLE_USER.user_id, organisation_id=SINGLE_USER.organisation_id, roles=("viewer",)
+    )
+    path = "/v1/redteam/runs/rt-1/findings"
+    assert client.get(path).status_code == 200
+    denied = client.post(f"{path}/{run.findings[0].id}/annotations", json={"comment": "Reviewed."})
+    assert denied.status_code == 403
 
 
 def test_an_installation_without_a_launcher_cannot_start_or_stop_runs(served):

@@ -1118,7 +1118,7 @@ data folder: `--data-dir`, else `MARTIAN_EVALS_HOME`, else `~/.martian/evals`, s
   database or send a message, so replaying it is your choice. Deterministic checks call no model,
   and neither does a [`python` check](#custom-python-checks): it is your code, so it runs on every
   case of every run, replayed reply or not, and the cache never holds its verdict.
-- **The key is the full request**, as a SHA-256 digest of everything that decides the reply:
+- **The key is the full request**, as a keyed SHA-256 digest of everything that decides the reply:
 
   | Call | In the key |
   | --- | --- |
@@ -1130,13 +1130,10 @@ data folder: `--data-dir`, else `MARTIAN_EVALS_HOME`, else `~/.martian/evals`, s
   change how a call is made, not what it asks. Neither are modules a function target's file
   imports, nor the model behind an endpoint, which the SDK cannot see: delete the folder after
   changing those, or use `--no-cache`.
-- **Credentials are never in it.** A header or a query parameter of the address whose name says
-  it holds a credential is left out of the key: `Authorization`, `Proxy-Authorization` and
-  `Cookie`, any name that holds `auth`, `key`, `token`, `secret`, `pass`, `credential`, `cookie`,
-  `session` or `signature`, and `sig`, `code` and `pwd`. A user name or password in an address is
-  left out too. Rotating a key keeps the cache, while a header such as `X-Tenant`, which changes
-  what is asked, counts. A judge's key (`OPENAI_API_KEY`) is never read into the key. What an
-  entry holds is in [security and data](security-and-data.md#the-cache-of-model-calls).
+- **Credential scope.** A private cache key protects the HMAC over the effective request, including
+  authorization. Rotating a credential or changing the upstream scope misses the cache. A judge
+  call bypasses the cache when its transport's scope cannot be established. Earlier entries are
+  not reused by the new cache format. What an entry holds is in [security and data](security-and-data.md#the-cache-of-model-calls).
 - **A failed call is never stored.** A target call that fails (an error status, a timeout, a
   response with nothing at `response_path`, an exception from a function target) and a judge call
   that fails, or whose reply is not the judgment asked for, fail as they do without the cache, and

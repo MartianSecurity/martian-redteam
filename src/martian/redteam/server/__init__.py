@@ -18,10 +18,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Annotated, Any, Protocol
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from martian.evals.server.dependencies import EntitlementsDep, PrincipalDep, RecordsDep
+from martian.evals.server.dependencies import EntitlementsDep, PrincipalDep, RecordsDep, require_capability
 from martian.evals.server.principal import Principal
 from martian.evals.server.projection import DEFAULT_PROJECT
 from martian.redteam.model import (
@@ -296,7 +296,11 @@ async def get_redteam_report(
     return build_report(run)
 
 
-@router.post("/runs/{run_id}/findings/{finding_id}/annotations", response_model=Finding)
+@router.post(
+    "/runs/{run_id}/findings/{finding_id}/annotations",
+    response_model=Finding,
+    dependencies=[Depends(require_capability("review"))],
+)
 async def annotate_redteam_finding(
     run_id: str,
     finding_id: str,

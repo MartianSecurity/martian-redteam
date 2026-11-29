@@ -25,6 +25,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MODEL_VERSION = "martian-redteam-model-v1"
+LOCAL_LAUNCH_SIGNATURE = "local_launch_signature"
 
 Identifier = Annotated[str, Field(min_length=1, max_length=200)]
 
@@ -456,10 +457,11 @@ class RedteamRun(_Object):
 
     def without_local_launch(self) -> RedteamRun:
         """Drop the private configuration that lets the originating process resume the run."""
-        if "launch" not in self.provenance:
+        private = {"launch", LOCAL_LAUNCH_SIGNATURE}
+        if private.isdisjoint(self.provenance):
             return self
         return self.model_copy(
-            update={"provenance": {key: value for key, value in self.provenance.items() if key != "launch"}}
+            update={"provenance": {key: value for key, value in self.provenance.items() if key not in private}}
         )
 
     def probe(self, probe_id: str) -> Probe:
