@@ -515,7 +515,7 @@ class ArtifactRootContract:
         from martian.evals._mlflow import WorkspaceStore
         from martian.evals.store.mlflow_local import workspace_name
 
-        root = tmp_path / "artifacts"
+        root = tmp_path / "parent" / "artifacts"
         with monkeypatch.context() as earlier:
             earlier.setattr(
                 WorkspaceStore, "_get_artifact_location", WorkspaceAwareSqlAlchemyStore._get_artifact_location
@@ -545,8 +545,10 @@ class ArtifactRootContract:
         assert await artifact_uri(store, "p2", "r3") == f"{root.resolve()}/{later.store.run_id}/artifacts"
         assert await store.get_run(ORG_A, "p2", "r3") == later
 
-        # A restored artifact folder keeps both layouts. MLflow's database still records the old paths.
-        moved = store_at(root.rename(tmp_path / "restored"))
+        # Restore into an ancestor of the old root. MLflow still records paths under the old root.
+        temporary = root.rename(tmp_path / "restored")
+        root.parent.rmdir()
+        moved = store_at(temporary.rename(root.parent))
         assert await moved.get_run(ORG_A, "p1", "r1") == finished
         assert await moved.list_artifacts(ORG_A, "p1", "r1") == ["summary.json"]
         assert await moved.get_artifact(ORG_A, "p1", "r1", "summary.json") == b"old"

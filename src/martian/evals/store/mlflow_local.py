@@ -366,20 +366,19 @@ class MlflowStore:
         path = Path(uri)
         if not path.is_absolute():
             raise StoreError("invalid", "run artifacts must be on a local filesystem")
-        if not path.is_relative_to(self._artifact_root):
-            # MLflow persists absolute paths. Reopen existing SDK layouts under the configured
-            # root when the data directory has moved, without following the old location.
-            run_id = str(mlflow_run.info.run_id)
-            suffix = path.parts[-2:]
-            if not _MLFLOW_RUN_ID.fullmatch(run_id) or suffix != (run_id, "artifacts"):
-                raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
-            layout = ("workspaces", get_request_workspace(), str(mlflow_run.info.experiment_id))
-            if path.parts[-5:-2] == layout:
-                suffix = path.parts[-5:]
-            path = self._artifact_root.joinpath(*suffix)
-        if path.resolve() != path:
+        # MLflow persists absolute paths. Open the run under the configured root using the
+        # stored layout, even after a restore leaves the obsolete path underneath that root.
+        run_id = str(mlflow_run.info.run_id)
+        suffix = (run_id, "artifacts")
+        if not _MLFLOW_RUN_ID.fullmatch(run_id) or path.parts[-2:] != suffix:
             raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
-        return path
+        directory = self._artifact_root.joinpath(*suffix)
+        legacy_layout = ("workspaces", get_request_workspace(), str(mlflow_run.info.experiment_id))
+        if path != directory and path.parts[-5:-2] == legacy_layout:
+            directory = self._artifact_root.joinpath(*path.parts[-5:])
+        if directory.resolve() != directory:
+            raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
+        return directory
 
     def _trace_info(self, experiment_id: str, trace_id: str) -> TraceInfo:
         try:
