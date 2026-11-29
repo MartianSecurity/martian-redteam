@@ -515,7 +515,7 @@ class ArtifactRootContract:
         from martian.evals._mlflow import WorkspaceStore
         from martian.evals.store.mlflow_local import workspace_name
 
-        root = tmp_path / "artifacts"
+        root = tmp_path / "parent" / "artifacts"
         with monkeypatch.context() as earlier:
             earlier.setattr(
                 WorkspaceStore, "_get_artifact_location", WorkspaceAwareSqlAlchemyStore._get_artifact_location
@@ -544,6 +544,38 @@ class ArtifactRootContract:
         later = await store.start_run(ORG_A, Run(id="r3", project_id="p2", source="local", state="running"))
         assert await artifact_uri(store, "p2", "r3") == f"{root.resolve()}/{later.store.run_id}/artifacts"
         assert await store.get_run(ORG_A, "p2", "r3") == later
+
+        # Restore into an ancestor of the old root. MLflow still records paths under the old root.
+        temporary = root.rename(tmp_path / "restored")
+        root.parent.rmdir()
+        moved = store_at(temporary.rename(root.parent))
+        assert await moved.get_run(ORG_A, "p1", "r1") == finished
+        assert await moved.list_artifacts(ORG_A, "p1", "r1") == ["summary.json"]
+        assert await moved.get_artifact(ORG_A, "p1", "r1", "summary.json") == b"old"
+        assert await moved.get_run(ORG_A, "p2", "r3") == later
+        await moved.put_artifact(ORG_A, "p2", "r3", "summary.json", b"restored")
+        assert await moved.get_artifact(ORG_A, "p2", "r3", "summary.json") == b"restored"
+        assert not root.exists()
+
+    async def test_a_relocated_modern_artifact_root_can_end_in_legacy_folder_names(
+        self, store_at: Callable[[Path], EvalStore], tmp_path
+    ) -> None:
+        from martian.evals.store.mlflow_local import workspace_name
+
+        first = await store_at(tmp_path / "first").create_project(ORG_A, Project(id="p1", name="First"))
+        experiment_id = str(int(first.store.experiment_id) + 1)
+        root = tmp_path / "workspaces" / workspace_name(ORG_A) / experiment_id
+        store = store_at(root)
+        project = await store.create_project(ORG_A, Project(id="p2", name="Second"))
+        assert project.store.experiment_id == experiment_id
+        run = await store.start_run(ORG_A, Run(id="r2", project_id="p2", source="local", state="running"))
+        await store.put_artifact(ORG_A, "p2", "r2", "summary.json", b"before")
+
+        moved = store_at(root.rename(tmp_path / "restored"))
+        assert await moved.get_run(ORG_A, "p2", "r2") == run
+        assert await moved.get_artifact(ORG_A, "p2", "r2", "summary.json") == b"before"
+        await moved.put_artifact(ORG_A, "p2", "r2", "summary.json", b"after")
+        assert await moved.get_artifact(ORG_A, "p2", "r2", "summary.json") == b"after"
 
 
 class TestMlflowStoreOnSqlite(

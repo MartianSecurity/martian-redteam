@@ -94,6 +94,26 @@ class StoreError(Exception):
         self.detail = detail
 
 
+_WINDOWS_DEVICES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"{prefix}{number}" for prefix in ("COM", "LPT") for number in "123456789¹²³"}
+)
+
+
+def artifact_parts(name: str) -> list[str]:
+    """A portable, slash-delimited relative artifact path."""
+    parts = name.split("/")
+    for part in parts:
+        if (
+            not part
+            or part.endswith((".", " "))
+            or any(char in '<>:"\\|?*' or ord(char) < 32 for char in part)
+            or part.split(".", 1)[0].rstrip().upper() in _WINDOWS_DEVICES
+        ):
+            raise StoreError("invalid", "an artifact name must be a portable relative path")
+    return parts
+
+
 def check_session_search(query: TraceQuery, max_traces: int) -> None:
     """Refuse a session search no binding can answer: one that continues from a cursor, or reads
     more traces than a session search may."""

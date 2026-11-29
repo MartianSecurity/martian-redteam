@@ -21,7 +21,16 @@ from martian.redteam.engine.run import _Spending
 from martian.redteam.engine.runs import build_service, execute
 from martian.redteam.engine.service import ServiceSelectionError
 from martian.redteam.gate import evaluate
-from martian.redteam.model import BUDGET_USAGE_UNAVAILABLE, Attempt, Check, Evidence, Probe, RedteamRun, Spend
+from martian.redteam.model import (
+    BUDGET_USAGE_UNAVAILABLE,
+    LOCAL_LAUNCH_SIGNATURE,
+    Attempt,
+    Check,
+    Evidence,
+    Probe,
+    RedteamRun,
+    Spend,
+)
 from martian.redteam.report.html import render_html
 from martian.redteam.report.junit import render_junit
 from martian.redteam.report.markdown import render_markdown
@@ -285,10 +294,14 @@ async def test_refused_resume_preserves_the_stored_attempt_and_evidence(monkeypa
     )
     store = RedteamStore.local(tmp_path)
     try:
+        launcher = LocalLauncher(store.records, environ={})
+        provenance[LOCAL_LAUNCH_SIGNATURE] = launcher._sign_launch(
+            SINGLE_USER, earlier.project_id, earlier.id, provenance["launch"]
+        )
+        earlier = earlier.model_copy(update={"provenance": provenance})
         await store.save(earlier)
         before = await store.get(earlier.project_id, earlier.id)
         assert before is not None and before.attempts[0].evidence_ids == [before.evidence[0].id]
-        launcher = LocalLauncher(store.records, environ={})
 
         def unexpected_setup(*args, **kwargs):
             pytest.fail("the refused resume began model setup")
@@ -400,14 +413,17 @@ async def test_a_running_checkpoint_can_only_be_recovered_with_the_local_session
 async def test_resume_reports_completion_while_the_run_session_closes(tmp_path):
     store = RedteamStore.local(tmp_path)
     try:
+        launcher = LocalLauncher(store.records)
         run = RedteamRun(
             id="fixture-completed",
             catalog_version="fixture",
             state="completed",
             provenance={"launch": {"run_file": {}}},
         )
+        run.provenance[LOCAL_LAUNCH_SIGNATURE] = launcher._sign_launch(
+            SINGLE_USER, run.project_id, run.id, run.provenance["launch"]
+        )
         await store.save(run)
-        launcher = LocalLauncher(store.records)
         with store.run_session(run.project_id, run.id):
             with pytest.raises(HTTPException, match="this one is completed") as refused:
                 await launcher.resume(SINGLE_USER, run.project_id, run.id)

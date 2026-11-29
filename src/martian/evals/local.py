@@ -290,13 +290,13 @@ def create_local_app(home: Path, ui: Path, hosts: Sequence[str] = ALLOWED_HOSTS,
     targets = local_targets.LocalTargets(home)
     judge_settings = FileJudgeSettings(home / SETTINGS_FILE)
     worker = local_runs.LocalWorker(home, records, targets, judge_settings, concurrency=concurrency)
-    from martian.redteam.engine.launcher import LocalLauncher
+    from martian.redteam.engine.launcher import LocalLauncher, local_launch_key
     from martian.redteam.server import findings as local_findings
     from martian.redteam.server import local as local_redteam
 
     # Red team runs started from the UI run in this process; a run file's relative file is read
     # from the folder the server was started in, and a run against a local target gets its key.
-    launcher = LocalLauncher(records, base_dir=Path.cwd(), targets=targets)
+    launcher = LocalLauncher(records, base_dir=Path.cwd(), targets=targets, launch_key=local_launch_key(home))
 
     async def principals() -> list[Principal]:
         return [SINGLE_USER]

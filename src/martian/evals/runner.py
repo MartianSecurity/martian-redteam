@@ -57,13 +57,14 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 from xml.sax.saxutils import quoteattr
 
 import httpx
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
 
+from martian._privacy import redact_credential_text, redact_credentials
 from martian._version import __version__
 from martian.config import ConfigError
 from martian.evals import _custom, _numeric, _policy, _tool_calls, named_metrics
@@ -77,8 +78,8 @@ from martian.evals.cache import (
     CacheError,
     ModelCallCache,
     exact_json,
+    is_credential,
     key_address,
-    key_headers,
 )
 from martian.evals.case_gate import (
     CASE_GATE,
@@ -1103,18 +1104,36 @@ def _unreachable(error: httpx.HTTPError) -> TargetCallError:
     return TargetCallError(f"the target could not be reached: {type(error).__name__}; check target.url")
 
 
-def _reply(response: httpx.Response, steps: list[str], mode: ResponseMode | None = None) -> Any:
+def _reply_text(response: httpx.Response, private: tuple[str, ...]) -> str:
+    text = response.text
+    if not private:
+        return text
+    try:
+        decoded = response.json()
+        clean = redact_credentials(decoded, private)
+    except ValueError:
+        return redact_credential_text(text, private)
+    except RecursionError:
+        raise TargetCallError("the target's JSON response is too deeply nested to retain safely") from None
+    if clean != decoded:
+        return json.dumps(clean, ensure_ascii=False, separators=(",", ":"))
+    return redact_credential_text(text, private)
+
+
+def _reply(
+    response: httpx.Response, steps: list[str], mode: ResponseMode | None = None, *, private: tuple[str, ...] = ()
+) -> Any:
     """The output in a target's response: its text, or the value at ``response_path`` (``steps``).
     An error status or a missing value is a ``TargetCallError`` naming the setting to check."""
     if not response.is_success:
         raise TargetCallError(_status_reason(response))
     if not steps and mode is None:
-        return response.text
+        return _reply_text(response, private)
     try:
         reply = response.json()
     except ValueError:
         if not steps:
-            return response.text
+            return _reply_text(response, private)
         raise TargetCallError("the target's response is not JSON, so response_path cannot be read") from None
     for step in steps:
         if isinstance(reply, dict) and step in reply:
@@ -1125,9 +1144,10 @@ def _reply(response: httpx.Response, steps: list[str], mode: ResponseMode | None
             raise TargetCallError("the target's response has no value at response_path")
     if steps and reply is None:
         raise TargetCallError("the target's response has no value at response_path")
+    reply = redact_credentials(reply, private)
     if mode == "json_or_text":
         if not steps and not isinstance(reply, dict | list) and not reply:
-            return response.text
+            return _reply_text(response, private)
         return reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False, separators=(",", ":"))
     return reply
 
@@ -1140,6 +1160,19 @@ timeout bounds each step of the call, so a server that sends its reply a little 
 otherwise outlast it, and the client's own errors, which name the setting to check, end it first."""
 
 
+def _http_credentials(url: str, headers: Mapping[str, str], resolved: set[str]) -> tuple[str, ...]:
+    """The credential values a response must never retain."""
+    values = set(resolved)
+    for name, value in headers.items():
+        if is_credential(name):
+            values.add(value)
+            scheme, _, token = value.partition(" ")
+            if scheme.lower() in {"bearer", "basic"}:
+                values.add(token.strip())
+    values.update(value for name, value in parse_qsl(urlsplit(url).query) if is_credential(name))
+    return tuple(sorted(filter(None, values), key=len, reverse=True))
+
+
 def _http_target(reference: TargetRef, input_key: str, matrix: Mapping[str, Any] | None = None) -> Callable[..., Any]:
     """Call the endpoint once per case: no retry, no redirect, no proxy from the environment.
     ``matrix``, one combination's values, fills the body's ``{{matrix.NAME}}``, as case text is
@@ -1150,12 +1183,24 @@ def _http_target(reference: TargetRef, input_key: str, matrix: Mapping[str, Any]
     attribute that sends one turn of a conversation (:func:`request_body`). The evals core's worker
     calls an HTTP target with the same pieces (:mod:`martian.evals.worker.targets`).
     """
-    url = _from_environment(reference.url or "", "target.url")
+    resolved: set[str] = set()
+
+    def value_of(name: str) -> str | None:
+        value = os.environ.get(name)
+        if value:
+            resolved.add(value)
+        return value
+
+    url = _expand(reference.url or "", "target.url", value_of, "the environment variable")
     try:
         _check_url(url)
     except ValueError as error:
         raise ConfigError(str(error)) from None
-    headers = {name: _from_environment(value, f"target.headers.{name}") for name, value in reference.headers.items()}
+    headers = {
+        name: _expand(value, f"target.headers.{name}", value_of, "the environment variable")
+        for name, value in reference.headers.items()
+    }
+    private = _http_credentials(url, headers, resolved)
     steps = _response_steps(reference.response_path, "target.response_path")
 
     def send(inputs: dict[str, Any], conversation: tuple[str, list[dict[str, str]]] | None = None) -> Any:
@@ -1167,7 +1212,7 @@ def _http_target(reference: TargetRef, input_key: str, matrix: Mapping[str, Any]
             raise TargetCallError(TIMED_OUT) from None
         except httpx.HTTPError as error:
             raise _unreachable(error) from None
-        return _reply(response, steps, reference.response_mode)
+        return _reply(response, steps, reference.response_mode, private=private)
 
     def call(**inputs: Any) -> Any:
         return send(inputs)
@@ -1176,6 +1221,7 @@ def _http_target(reference: TargetRef, input_key: str, matrix: Mapping[str, Any]
         return send(inputs, (session_id, history))
 
     call.converse = converse  # type: ignore[attr-defined]
+    call.cache_request = _http_request(reference, input_key, matrix, url=url, headers=headers)  # type: ignore[attr-defined]
     return call
 
 
@@ -1461,23 +1507,18 @@ def _with_arguments(function: Callable[..., Any], values: Mapping[str, Any]) -> 
 
 
 def _http_request(
-    reference: TargetRef, input_key: str, matrix: Mapping[str, Any] | None = None
+    reference: TargetRef, input_key: str, matrix: Mapping[str, Any] | None, *, url: str, headers: Mapping[str, str]
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """What decides a URL target's reply to one case's inputs, as the cache's key holds it: the
-    address as called but its credential query parameters, the headers but credential ones
-    (:func:`martian.evals.cache.key_headers`), the body with the case's and the combination's
-    values filled in as :func:`request_body` fills them, with ``{{uuid}}`` and ``{{session_id}}`` as
-    written, since each call sends new ones, and ``response_path``. A suite with conversation cases
+    address and headers as called, used only in the cache's keyed digest, and the body with the
+    case's and combination's values as :func:`request_body` fills them. Transient placeholders
+    ``{{uuid}}`` and ``{{session_id}}`` count as written. A suite with conversation cases
     runs without the cache (:func:`run_suite`), so a key's ``{{history}}`` is always empty."""
-    url = key_address(_from_environment(reference.url or "", "target.url"))
-    headers = key_headers(
-        {name: _from_environment(value, f"target.headers.{name}") for name, value in reference.headers.items()}
-    )
     steps = _response_steps(reference.response_path, "target.response_path")
 
     def request(inputs: dict[str, Any]) -> dict[str, Any]:
         body = request_body(reference.body, inputs, input_key, matrix=matrix, keyed=True)
-        found = {"url": url, "headers": headers, "body": body, "response_path": steps}
+        found = {"url": url, "headers": list(headers.items()), "body": body, "response_path": steps}
         if reference.response_mode is not None:
             found["response_mode"] = reference.response_mode
         return found
@@ -1540,7 +1581,7 @@ def _targets(
             call = _http_target(reference, suite.input_key, values)
             target = _function_target(call, limit)
             if cache is not None:
-                target = _cached_target(target, cache, _http_request(reference, suite.input_key, values))
+                target = _cached_target(target, cache, call.cache_request)  # type: ignore[attr-defined]
             # A conversation's turn has the same time limit as a case's call.
             target.converse = _function_target(call.converse, limit)  # type: ignore[attr-defined]
             built.append(target)

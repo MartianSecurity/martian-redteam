@@ -68,14 +68,20 @@ import asyncio
 import hashlib
 import json
 import math
+import os
 import re
+import stat
+import uuid
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from mlflow.entities import (
     AssessmentError,
@@ -105,6 +111,7 @@ from martian.evals._mlflow import (
     TraceTagKey,
     WorkspaceSqlAlchemyStore,
     WorkspaceStore,
+    get_request_workspace,
     hide_sql_parameters,
     load_dataset_records,
     trace_page_token,
@@ -152,6 +159,7 @@ from martian.evals.store import (
     TRACE_DELETE_LIMIT,
     StoreError,
     StoreStatus,
+    artifact_parts,
     check_imported_prompt,
     check_prompt,
     check_session_search,
@@ -206,6 +214,7 @@ _EPOCH = datetime.min.replace(tzinfo=UTC)
 _MLFLOW_TRACE_ID = re.compile(r"^tr-[0-9a-f]{32}$")
 _MLFLOW_RUN_ID = re.compile(r"^[0-9a-f]{32}$")
 _MLFLOW_SPAN_ID = re.compile(r"^[0-9a-f]{16}$")
+_RUN_METADATA_FILE = Path("martian", "run.json")
 _SAFE_FILTER_VALUE = re.compile(r"^[^'`\\]*$")
 _QUESTION_NAME = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
 _LENGTH_REFUSAL = re.compile(r"'[A-Za-z0-9_.\[\]]+' exceeds the maximum length of \d+ characters")
@@ -346,14 +355,43 @@ class MlflowStore:
         return found
 
     def _run_file(self, mlflow_run: Any) -> Path:
-        return self._local_artifacts(mlflow_run) / "martian" / "run.json"
+        return self._local_artifacts(mlflow_run) / _RUN_METADATA_FILE
 
     def _local_artifacts(self, mlflow_run: Any) -> Path:
         uri = mlflow_run.info.artifact_uri
-        path = Path(unquote(urlsplit(uri).path) if uri.startswith("file:") else uri)
+        if uri.startswith("file:"):
+            parts = urlsplit(uri)
+            if parts.netloc not in ("", "localhost"):
+                raise StoreError("invalid", "run artifacts must be on a local filesystem")
+            uri = url2pathname(parts.path)
+        path = Path(uri)
         if not path.is_absolute():
             raise StoreError("invalid", "run artifacts must be on a local filesystem")
-        return path
+        # MLflow persists absolute paths. Open the run under the configured root using the
+        # stored layout, even after a restore leaves the obsolete path underneath that root.
+        run_id = str(mlflow_run.info.run_id)
+        suffix = (run_id, "artifacts")
+        if not _MLFLOW_RUN_ID.fullmatch(run_id) or path.parts[-2:] != suffix:
+            raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
+        directory = self._artifact_root.joinpath(*suffix)
+        legacy_layout = ("workspaces", get_request_workspace(), str(mlflow_run.info.experiment_id))
+        if path != directory and path.parts[-5:-2] == legacy_layout:
+            legacy = self._artifact_root.joinpath(*path.parts[-5:])
+            if path == legacy:
+                directory = legacy
+            else:
+                # A former modern root may itself end in the legacy folder names.
+                restored = [
+                    candidate
+                    for candidate in (directory, legacy)
+                    if (metadata := candidate / _RUN_METADATA_FILE).resolve() == metadata and metadata.is_file()
+                ]
+                if len(restored) > 1:
+                    raise StoreError("conflict", "the run has artifacts in both local layouts")
+                directory = restored[0] if restored else legacy
+        if directory.resolve() != directory:
+            raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
+        return directory
 
     def _trace_info(self, experiment_id: str, trace_id: str) -> TraceInfo:
         try:
@@ -541,11 +579,9 @@ class MlflowStore:
     async def start_run(self, principal: Principal, run: Run) -> Run:
         def work() -> Run:
             experiment = self._experiment(run.project_id, writable=True)
-            try:
-                existing = self._mlflow_run(experiment.experiment_id, run.id)
+            existing = self._find_mlflow_run(experiment.experiment_id, run.id)
+            if existing is not None:
                 return Run.model_validate_json(self._run_file(existing).read_text(encoding="utf-8"))
-            except StoreError:
-                pass
             started = run.started_at or datetime.now(UTC)
             created = self._store.create_run(
                 experiment.experiment_id,
@@ -1239,24 +1275,70 @@ class MlflowStore:
     # --- run artifacts -----------------------------------------------------------------------
 
     def _artifact_path(self, project_id: str, run_id: str, name: str, *, writable: bool = False) -> Path:
-        parts = name.split("/")
-        if not name or name.startswith("/") or any(part in ("", ".", "..") for part in parts):
-            raise StoreError("invalid", "an artifact name is a relative path without . or .. parts")
+        parts = artifact_parts(name)
         experiment = self._experiment(project_id, writable=writable)
         found = self._mlflow_run(experiment.experiment_id, run_id)
-        return self._local_artifacts(found) / "files" / name
+        root = self._local_artifacts(found) / "files"
+        path = root.joinpath(*parts)
+        if path.resolve() != path:
+            raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
+        return path
+
+    @contextmanager
+    def _artifact_directory(self, parent: Path, *, create: bool = False) -> Iterator[int]:
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        fd = os.open(self._artifact_root, flags)
+        try:
+            for part in parent.relative_to(self._artifact_root).parts:
+                if create:
+                    with suppress(FileExistsError):
+                        os.mkdir(part, 0o700, dir_fd=fd)
+                child = os.open(part, flags, dir_fd=fd)
+                os.close(fd)
+                fd = child
+            yield fd
+        finally:
+            os.close(fd)
 
     async def put_artifact(self, principal: Principal, project_id: str, run_id: str, name: str, data: bytes) -> None:
         def work() -> None:
             path = self._artifact_path(project_id, run_id, name, writable=True)
+            if os.name == "posix":
+                with self._artifact_directory(path.parent, create=True) as parent:
+                    temporary_name = f".martian-{uuid.uuid4().hex}.partial"
+                    fd = os.open(temporary_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
+                    try:
+                        with os.fdopen(fd, "wb") as handle:
+                            handle.write(data)
+                        os.replace(temporary_name, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+                    finally:
+                        with suppress(FileNotFoundError):
+                            os.unlink(temporary_name, dir_fd=parent)
+                return
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
+            temporary = None
+            try:
+                with NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+                    temporary = Path(handle.name)
+                    handle.write(data)
+                temporary.replace(path)
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
 
         await self._call(principal, work)
 
     async def get_artifact(self, principal: Principal, project_id: str, run_id: str, name: str) -> bytes | None:
         def work() -> bytes | None:
             path = self._artifact_path(project_id, run_id, name)
+            if os.name == "posix":
+                try:
+                    with self._artifact_directory(path.parent) as parent:
+                        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                        with os.fdopen(fd, "rb") as handle:
+                            return handle.read() if stat.S_ISREG(os.fstat(fd).st_mode) else None
+                except FileNotFoundError:
+                    return None
             return path.read_bytes() if path.is_file() else None
 
         return await self._call(principal, work)
@@ -1266,9 +1348,11 @@ class MlflowStore:
             experiment = self._experiment(project_id)
             found = self._mlflow_run(experiment.experiment_id, run_id)
             root = self._local_artifacts(found) / "files"
+            if root.resolve() != root:
+                raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
             if not root.is_dir():
                 return []
-            return sorted(str(path.relative_to(root)) for path in root.rglob("*") if path.is_file())
+            return sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
 
         return await self._call(principal, work)
 

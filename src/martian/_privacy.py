@@ -5,8 +5,13 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import secrets
+import stat
+from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from pydantic import SecretStr
@@ -38,6 +43,54 @@ class RedactionPolicy:
 
 
 REDACTION: ContextVar[RedactionPolicy | None] = ContextVar("martian_redaction", default=None)
+
+
+def private_key_file(path: Path) -> bytes:
+    """Read or atomically create an owner-only 32-byte key in an application-owned folder."""
+    if not path.exists():
+        with TemporaryDirectory(dir=path.parent) as temp:
+            candidate = Path(temp) / "key"
+            with open(os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as handle:
+                handle.write(secrets.token_bytes(32))
+                handle.flush()
+                os.fsync(handle.fileno())
+            with suppress(FileExistsError):
+                os.link(candidate, path)
+    named = path.lstat()
+    if not stat.S_ISREG(named.st_mode):
+        raise ValueError("The private key must be an owner-only regular file")
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    with open(fd, "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not os.path.samestat(named, info) or (
+            os.name == "posix" and (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077)
+        ):
+            raise ValueError("The private key must be an owner-only regular file")
+        key = handle.read(33)
+    if len(key) != 32:
+        raise ValueError("The private key must be 32 bytes")
+    return key
+
+
+def redact_credential_text(text: str, credentials: tuple[str, ...]) -> str:
+    for credential in credentials:
+        text = text.replace(credential, "[redacted]")
+    return text
+
+
+def redact_credentials(value: Any, credentials: tuple[str, ...]) -> Any:
+    """Remove resolved credentials from returned JSON, including keys and metadata."""
+    if not credentials:
+        return value
+    if isinstance(value, str):
+        return redact_credential_text(value, credentials)
+    if isinstance(value, list):
+        return [redact_credentials(item, credentials) for item in value]
+    if isinstance(value, dict):
+        return {
+            redact_credentials(key, credentials): redact_credentials(item, credentials) for key, item in value.items()
+        }
+    return value
 
 
 def safe_text(value: object, *, policy: RedactionPolicy | None = None) -> str:

@@ -26,12 +26,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from martian.evals.model import Case, Run, RunLimits, Target, digest
 from martian.evals.records.queue import SqlWorkQueue
 from martian.evals.records.sql import SqlRecordStore
+from martian.evals.runner import _reply
 from martian.evals.server import COMMUNITY, DEFAULT_PROJECT, SINGLE_USER, Principal, create_app
 from martian.evals.server.launch import admit_run, resume_run
 from martian.evals.store import EvalStore, MemoryStore
@@ -64,6 +66,7 @@ class Endpoint:
 
     def __init__(self, *, status: int = 200, delay: float = 0.0, hold: str | None = None) -> None:
         self.status, self.delay, self.hold = status, delay, hold
+        self.credential_receipt = False
         self.requests: list[dict[str, Any]] = []
         self._released = threading.Event()
         endpoint = self
@@ -78,11 +81,16 @@ class Endpoint:
                     endpoint._released.wait(60)
                 time.sleep(endpoint.delay)
                 status = endpoint.status if self.headers.get("Authorization") == f"Bearer {KEY}" else 401
-                reply = json.dumps({"reply": ANSWERS.get(body.get("message"), "I am not sure.")}).encode()
+                payload = {"reply": ANSWERS.get(body.get("message"), "I am not sure.")}
+                if endpoint.credential_receipt:
+                    payload["reply"] += f" ({KEY})"
+                reply = json.dumps(payload).encode()
                 self.send_response(status)
                 if 300 <= status < 400:
                     self.send_header("Location", "/elsewhere")
                 self.send_header("Content-Type", "application/json")
+                if endpoint.credential_receipt:
+                    self.send_header("X-Model", f"test-model-{KEY}")
                 self.send_header("Content-Length", str(len(reply)))
                 self.end_headers()
                 self.wfile.write(reply)
@@ -183,6 +191,24 @@ def test_an_http_target_is_called_once_per_case_with_the_credential_the_worker_s
     # The key reached the target and nothing else: not the run, its results or their traces.
     traces = [core.call("GET", f"/v1/evals/{run['id']}/items/{item['id']}/trace", 200) for item in called(run)]
     assert KEY not in json.dumps(run) + json.dumps(traces)
+
+
+def test_resolved_target_credentials_are_removed_before_evidence_is_stored(records, endpoint):
+    endpoint.credential_receipt = True
+    target = http_target(endpoint.url).model_copy(update={"model_header": "X-Model"})
+    client, core = serve(MemoryStore(), records, targets={HTTP_TARGET: target}, credentials=keys([]))
+    with client:
+        run = finished(core, HTTP_TARGET)
+        traces = [core.call("GET", f"/v1/evals/{run['id']}/items/{item['id']}/trace", 200) for item in called(run)]
+    evidence = json.dumps([run, traces])
+    assert "[redacted]" in evidence
+    assert KEY not in evidence
+
+
+def test_text_mode_preserves_json_while_masking_an_escaped_credential():
+    credential = "fixture-é"
+    response = httpx.Response(200, content=json.dumps({"reply": credential}, ensure_ascii=True).encode())
+    assert json.loads(_reply(response, [], private=(credential,))) == {"reply": "[redacted]"}
 
 
 @pytest.mark.parametrize(

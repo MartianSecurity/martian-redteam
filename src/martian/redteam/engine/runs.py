@@ -27,7 +27,7 @@ from martian.redteam.engine.report import for_report
 from martian.redteam.engine.run import Engine
 from martian.redteam.engine.service import ServiceSelectionError, select_service
 from martian.redteam.model import RedteamRun
-from martian.redteam.runfile import RunFile
+from martian.redteam.runfile import RunFile, session_api_address
 from martian.redteam.runfile import Target as TargetBlock
 from martian.redteam.targets import Target
 from martian.redteam.verify.canary import new_canary
@@ -189,7 +189,10 @@ async def hand_over(session_api: str, payload: dict[str, Any]) -> None:
     with the session, answered with its ``session_id``."""
     import httpx
 
-    url = session_api.rstrip("/") + "/sessions"
+    try:
+        url = session_api_address(session_api).rstrip("/") + "/sessions"
+    except ValueError as error:
+        raise SessionHandoverError(str(error)) from None
     try:
         async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=False) as client:
             response = await client.post(url, json=payload)

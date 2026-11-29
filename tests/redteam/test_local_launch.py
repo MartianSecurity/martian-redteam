@@ -227,14 +227,14 @@ def test_a_run_the_launcher_did_not_start_cannot_be_resumed_here(ui, agent, tmp_
     wait_for(ui, "ui-5", {"completed"})
     records = ui.app_state.martian_evals_records
     run = stored(ui, "ui-5")
-    provenance = {key: value for key, value in run.provenance.items() if key != "launch"}
+    provenance = run.without_local_launch().provenance | {"launch": run.provenance["launch"]}
     asyncio.run(
         RedteamStore(records).save(
             run.model_copy(update={"state": "cancelled", "provenance": provenance}), principal=SINGLE_USER
         )
     )
     refused = ui.post("/v1/local/redteam/runs/ui-5/resume")
-    assert refused.status_code == 409 and "--resume ui-5" in refused.text
+    assert refused.status_code == 409 and "no verified local launch" in refused.text
 
 
 def test_an_invalid_run_file_is_refused_before_anything_runs(ui, agent):

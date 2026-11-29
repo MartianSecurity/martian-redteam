@@ -130,7 +130,7 @@ of a new format version, or names it as left out and why.
 
 Red team runs are not part of the format: the export lists eval runs only, so a red team run
 (an eval run of kind `redteam`, [red team model](redteam-model.md#where-a-run-is-stored)) and its
-case results, scores and red team records stay in the data folder.
+case results, scores and red team records stay in the data folder. Imports reject a non-Evals run before writing records.
 
 ## The format
 
@@ -237,7 +237,7 @@ same folder again: each file is cut back to the end of the last finished step an
 carries on from the next. A resumed export writes the same files as one that was never
 interrupted. Once every step is done the export writes `manifest.json` and removes the two progress
 files. An export refuses a folder that holds a complete export, anything other than an export in
-progress, or another organisation's export in progress.
+progress, or another organisation's export in progress. On POSIX use an owner-only destination directory. Resume opens the directory and its files without following links. Platforms without directory descriptors can create a fresh export in a new directory.
 
 An export reads the install as it runs. Take it when nothing is writing (no run in progress,
 nobody editing) for an exact copy: what changes meanwhile may or may not be in it. A trace of a

@@ -72,6 +72,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from martian._privacy import redact_credentials
 from martian.evals._digits import ascii_digits
 from martian.evals.isolation import TargetProcess, TargetRaised
 from martian.evals.model import MODEL_NAME_LENGTH, Case, Run, Target, digest
@@ -79,6 +80,7 @@ from martian.evals.runner import (
     TargetCallError,
     _check_url,
     _expand,
+    _http_credentials,
     _reply,
     _response_steps,
     _unreachable,
@@ -214,12 +216,14 @@ def _model_steps(target_id: str, target: Target) -> list[str]:
     return _response_steps(http_target(target).model_path, f"targets[{target_id!r}].model_path")
 
 
-def response_model(response: httpx.Response, target: Target, steps: list[str]) -> str | None:
+def response_model(
+    response: httpx.Response, target: Target, steps: list[str], *, private: tuple[str, ...] = ()
+) -> str | None:
     """The model an HTTP target's response reports: the ``model_header`` header, or the text at
     ``model_path`` (``steps``) in its JSON. None when the target names neither, or the response
     has no such text; that is not the case's error, and the case's output stands."""
     if target.model_header:
-        return reported_model(response.headers.get(target.model_header))
+        return reported_model(redact_credentials(response.headers.get(target.model_header), private))
     if not steps:
         return None
     try:
@@ -233,7 +237,7 @@ def response_model(response: httpx.Response, target: Target, steps: list[str]) -
             found = found[int(step)]
         else:
             return None
-    return reported_model(found)
+    return reported_model(redact_credentials(found, private))
 
 
 def http_pin(target_id: str, target: Target) -> dict[str, Any]:
@@ -304,10 +308,15 @@ def http_call(
     (:func:`response_model`)."""
     steps, model_steps = _steps(target_id, target), _model_steps(target_id, target)
 
-    def value_of(name: str) -> str | None:
-        return credentials(principal, target_id, name) if credentials is not None else None
+    def request() -> tuple[str, dict[str, str], tuple[str, ...]]:
+        resolved: set[str] = set()
 
-    def request() -> tuple[str, dict[str, str]]:
+        def value_of(name: str) -> str | None:
+            value = credentials(principal, target_id, name) if credentials is not None else None
+            if value:
+                resolved.add(value)
+            return value
+
         try:
             url = _expand(target.url or "", "target.url", value_of, "the credential")
             _check_url(url)
@@ -317,10 +326,10 @@ def http_call(
             }
         except ValueError as error:  # ConfigError included: both name the setting, never a value
             raise TargetCallError(str(error)) from None
-        return url, headers
+        return url, headers, _http_credentials(url, headers, resolved)
 
     async def call(case: Case) -> Any:
-        url, headers = request()
+        url, headers, private = request()
         body = request_body(target.body, case.inputs, "message", prompt=prompt_text(case.inputs))
         timeout = timeout_seconds + CLIENT_SLACK_SECONDS
         try:
@@ -328,7 +337,10 @@ def http_call(
                 response = await client.post(url, headers=headers, json=body)
         except httpx.HTTPError as error:
             raise _unreachable(error) from None
-        return TargetReply(_reply(response, steps, target.response_mode), response_model(response, target, model_steps))
+        return TargetReply(
+            _reply(response, steps, target.response_mode, private=private),
+            response_model(response, target, model_steps, private=private),
+        )
 
     return call
 
