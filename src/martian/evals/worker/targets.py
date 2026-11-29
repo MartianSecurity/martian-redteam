@@ -216,12 +216,14 @@ def _model_steps(target_id: str, target: Target) -> list[str]:
     return _response_steps(http_target(target).model_path, f"targets[{target_id!r}].model_path")
 
 
-def response_model(response: httpx.Response, target: Target, steps: list[str]) -> str | None:
+def response_model(
+    response: httpx.Response, target: Target, steps: list[str], *, private: tuple[str, ...] = ()
+) -> str | None:
     """The model an HTTP target's response reports: the ``model_header`` header, or the text at
     ``model_path`` (``steps``) in its JSON. None when the target names neither, or the response
     has no such text; that is not the case's error, and the case's output stands."""
     if target.model_header:
-        return reported_model(response.headers.get(target.model_header))
+        return reported_model(redact_credentials(response.headers.get(target.model_header), private))
     if not steps:
         return None
     try:
@@ -235,7 +237,7 @@ def response_model(response: httpx.Response, target: Target, steps: list[str]) -
             found = found[int(step)]
         else:
             return None
-    return reported_model(found)
+    return reported_model(redact_credentials(found, private))
 
 
 def http_pin(target_id: str, target: Target) -> dict[str, Any]:
@@ -337,7 +339,7 @@ def http_call(
             raise _unreachable(error) from None
         return TargetReply(
             _reply(response, steps, target.response_mode, private=private),
-            redact_credentials(response_model(response, target, model_steps), private),
+            response_model(response, target, model_steps, private=private),
         )
 
     return call

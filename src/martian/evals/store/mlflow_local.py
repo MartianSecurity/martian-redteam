@@ -68,9 +68,13 @@ import asyncio
 import hashlib
 import json
 import math
+import os
 import re
+import stat
+import uuid
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1256,9 +1260,37 @@ class MlflowStore:
             raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
         return path
 
+    @contextmanager
+    def _artifact_directory(self, parent: Path, *, create: bool = False) -> Iterator[int]:
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        fd = os.open(self._artifact_root, flags)
+        try:
+            for part in parent.relative_to(self._artifact_root).parts:
+                if create:
+                    with suppress(FileExistsError):
+                        os.mkdir(part, 0o700, dir_fd=fd)
+                child = os.open(part, flags, dir_fd=fd)
+                os.close(fd)
+                fd = child
+            yield fd
+        finally:
+            os.close(fd)
+
     async def put_artifact(self, principal: Principal, project_id: str, run_id: str, name: str, data: bytes) -> None:
         def work() -> None:
             path = self._artifact_path(project_id, run_id, name, writable=True)
+            if os.name == "posix":
+                with self._artifact_directory(path.parent, create=True) as parent:
+                    temporary_name = f".martian-{uuid.uuid4().hex}.partial"
+                    fd = os.open(temporary_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
+                    try:
+                        with os.fdopen(fd, "wb") as handle:
+                            handle.write(data)
+                        os.replace(temporary_name, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+                    finally:
+                        with suppress(FileNotFoundError):
+                            os.unlink(temporary_name, dir_fd=parent)
+                return
             path.parent.mkdir(parents=True, exist_ok=True)
             temporary = None
             try:
@@ -1275,6 +1307,14 @@ class MlflowStore:
     async def get_artifact(self, principal: Principal, project_id: str, run_id: str, name: str) -> bytes | None:
         def work() -> bytes | None:
             path = self._artifact_path(project_id, run_id, name)
+            if os.name == "posix":
+                try:
+                    with self._artifact_directory(path.parent) as parent:
+                        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                        with os.fdopen(fd, "rb") as handle:
+                            return handle.read() if stat.S_ISREG(os.fstat(fd).st_mode) else None
+                except FileNotFoundError:
+                    return None
             return path.read_bytes() if path.is_file() else None
 
         return await self._call(principal, work)

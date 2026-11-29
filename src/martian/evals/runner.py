@@ -64,7 +64,7 @@ import httpx
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
 
-from martian._privacy import redact_credentials
+from martian._privacy import redact_credential_text, redact_credentials
 from martian._version import __version__
 from martian.config import ConfigError
 from martian.evals import _custom, _numeric, _policy, _tool_calls, named_metrics
@@ -1104,6 +1104,22 @@ def _unreachable(error: httpx.HTTPError) -> TargetCallError:
     return TargetCallError(f"the target could not be reached: {type(error).__name__}; check target.url")
 
 
+def _reply_text(response: httpx.Response, private: tuple[str, ...]) -> str:
+    text = response.text
+    if not private:
+        return text
+    try:
+        decoded = response.json()
+        clean = redact_credentials(decoded, private)
+    except ValueError:
+        return redact_credential_text(text, private)
+    except RecursionError:
+        raise TargetCallError("the target's JSON response is too deeply nested to retain safely") from None
+    if clean != decoded:
+        return json.dumps(clean, ensure_ascii=False, separators=(",", ":"))
+    return redact_credential_text(text, private)
+
+
 def _reply(
     response: httpx.Response, steps: list[str], mode: ResponseMode | None = None, *, private: tuple[str, ...] = ()
 ) -> Any:
@@ -1112,12 +1128,12 @@ def _reply(
     if not response.is_success:
         raise TargetCallError(_status_reason(response))
     if not steps and mode is None:
-        return redact_credentials(response.text, private)
+        return _reply_text(response, private)
     try:
         reply = response.json()
     except ValueError:
         if not steps:
-            return redact_credentials(response.text, private)
+            return _reply_text(response, private)
         raise TargetCallError("the target's response is not JSON, so response_path cannot be read") from None
     for step in steps:
         if isinstance(reply, dict) and step in reply:
@@ -1131,7 +1147,7 @@ def _reply(
     reply = redact_credentials(reply, private)
     if mode == "json_or_text":
         if not steps and not isinstance(reply, dict | list) and not reply:
-            return redact_credentials(response.text, private)
+            return _reply_text(response, private)
         return reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False, separators=(",", ":"))
     return reply
 
@@ -1205,6 +1221,7 @@ def _http_target(reference: TargetRef, input_key: str, matrix: Mapping[str, Any]
         return send(inputs, (session_id, history))
 
     call.converse = converse  # type: ignore[attr-defined]
+    call.cache_request = _http_request(reference, input_key, matrix, url=url, headers=headers)  # type: ignore[attr-defined]
     return call
 
 
@@ -1490,20 +1507,18 @@ def _with_arguments(function: Callable[..., Any], values: Mapping[str, Any]) -> 
 
 
 def _http_request(
-    reference: TargetRef, input_key: str, matrix: Mapping[str, Any] | None = None
+    reference: TargetRef, input_key: str, matrix: Mapping[str, Any] | None, *, url: str, headers: Mapping[str, str]
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """What decides a URL target's reply to one case's inputs, as the cache's key holds it: the
     address and headers as called, used only in the cache's keyed digest, and the body with the
     case's and combination's values as :func:`request_body` fills them. Transient placeholders
     ``{{uuid}}`` and ``{{session_id}}`` count as written. A suite with conversation cases
     runs without the cache (:func:`run_suite`), so a key's ``{{history}}`` is always empty."""
-    url = _from_environment(reference.url or "", "target.url")
-    headers = {name: _from_environment(value, f"target.headers.{name}") for name, value in reference.headers.items()}
     steps = _response_steps(reference.response_path, "target.response_path")
 
     def request(inputs: dict[str, Any]) -> dict[str, Any]:
         body = request_body(reference.body, inputs, input_key, matrix=matrix, keyed=True)
-        found = {"url": url, "headers": headers, "body": body, "response_path": steps}
+        found = {"url": url, "headers": list(headers.items()), "body": body, "response_path": steps}
         if reference.response_mode is not None:
             found["response_mode"] = reference.response_mode
         return found
@@ -1566,7 +1581,7 @@ def _targets(
             call = _http_target(reference, suite.input_key, values)
             target = _function_target(call, limit)
             if cache is not None:
-                target = _cached_target(target, cache, _http_request(reference, suite.input_key, values))
+                target = _cached_target(target, cache, call.cache_request)  # type: ignore[attr-defined]
             # A conversation's turn has the same time limit as a case's call.
             target.converse = _function_target(call.converse, limit)  # type: ignore[attr-defined]
             built.append(target)

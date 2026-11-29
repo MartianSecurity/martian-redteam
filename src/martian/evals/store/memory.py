@@ -39,6 +39,7 @@ from martian.evals.store import (
     TRACE_DELETE_LIMIT,
     StoreError,
     StoreStatus,
+    artifact_parts,
     check_imported_prompt,
     check_prompt,
     check_session_search,
@@ -515,10 +516,7 @@ class MemoryStore:
 
     @staticmethod
     def _artifact_name(name: str) -> str:
-        parts = name.split("/")
-        if not name or name.startswith("/") or any(part in ("", ".", "..") for part in parts):
-            raise StoreError("invalid", "an artifact name is a relative path without . or .. parts")
-        return name
+        return "/".join(artifact_parts(name))
 
     async def put_artifact(self, principal: Principal, project_id: str, run_id: str, name: str, data: bytes) -> None:
         self._project(principal, project_id, writable=True)

@@ -72,14 +72,18 @@ def private_key_file(path: Path) -> bytes:
     return key
 
 
+def redact_credential_text(text: str, credentials: tuple[str, ...]) -> str:
+    for credential in credentials:
+        text = text.replace(credential, "[redacted]")
+    return text
+
+
 def redact_credentials(value: Any, credentials: tuple[str, ...]) -> Any:
     """Remove resolved credentials from returned JSON, including keys and metadata."""
     if not credentials:
         return value
     if isinstance(value, str):
-        for credential in credentials:
-            value = value.replace(credential, "[redacted]")
-        return value
+        return redact_credential_text(value, credentials)
     if isinstance(value, list):
         return [redact_credentials(item, credentials) for item in value]
     if isinstance(value, dict):

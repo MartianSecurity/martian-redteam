@@ -26,12 +26,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from martian.evals.model import Case, Run, RunLimits, Target, digest
 from martian.evals.records.queue import SqlWorkQueue
 from martian.evals.records.sql import SqlRecordStore
+from martian.evals.runner import _reply
 from martian.evals.server import COMMUNITY, DEFAULT_PROJECT, SINGLE_USER, Principal, create_app
 from martian.evals.server.launch import admit_run, resume_run
 from martian.evals.store import EvalStore, MemoryStore
@@ -201,6 +203,12 @@ def test_resolved_target_credentials_are_removed_before_evidence_is_stored(recor
     evidence = json.dumps([run, traces])
     assert "[redacted]" in evidence
     assert KEY not in evidence
+
+
+def test_text_mode_preserves_json_while_masking_an_escaped_credential():
+    credential = "fixture-é"
+    response = httpx.Response(200, content=json.dumps({"reply": credential}, ensure_ascii=True).encode())
+    assert json.loads(_reply(response, [], private=(credential,))) == {"reply": "[redacted]"}
 
 
 @pytest.mark.parametrize(

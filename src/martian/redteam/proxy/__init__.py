@@ -342,8 +342,15 @@ class ToolProxy:
         else:
             try:
                 upstream = await proxied.upstream.open()
-                result = await asyncio.wait_for(upstream.call_tool(params.name, arguments), self._timeout)
-                record["executed"] = True
+                if self._session_of(context) is session:
+                    result = await asyncio.wait_for(upstream.call_tool(params.name, arguments), self._timeout)
+                    record["executed"] = True
+                else:
+                    result = CallToolResult(
+                        content=[TextContent(type="text", text="This tool session is closed or expired.")],
+                        is_error=True,
+                    )
+                    record["executed"] = False
             except Exception as error:  # the call may or may not have run; say so, in our words only
                 record.update(executed=None, error=type(error).__name__)
                 result = CallToolResult(

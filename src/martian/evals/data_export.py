@@ -796,6 +796,10 @@ async def _run(
         files.write("blind_queues.jsonl", export_line(project_id, blind_queue=blind))
     if native is not None:
         for name in await store.list_artifacts(principal, project_id, run_id):
+            try:
+                artifact_parts(name)
+            except StoreError:
+                raise ExportError("The store contains a run artifact without a portable name") from None
             artifact = await store.get_artifact(principal, project_id, run_id, name)
             if artifact is None:
                 raise ExportError(f"artifact {name} of run {run_id} is no longer in the store")
