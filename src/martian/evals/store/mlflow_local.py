@@ -111,6 +111,7 @@ from martian.evals._mlflow import (
     TraceTagKey,
     WorkspaceSqlAlchemyStore,
     WorkspaceStore,
+    get_request_workspace,
     hide_sql_parameters,
     load_dataset_records,
     trace_page_token,
@@ -365,6 +366,19 @@ class MlflowStore:
         path = Path(uri)
         if not path.is_absolute():
             raise StoreError("invalid", "run artifacts must be on a local filesystem")
+        if not path.is_relative_to(self._artifact_root):
+            # MLflow persists absolute paths. Reopen existing SDK layouts under the configured
+            # root when the data directory has moved, without following the old location.
+            run_id = str(mlflow_run.info.run_id)
+            suffix = path.parts[-2:]
+            if not _MLFLOW_RUN_ID.fullmatch(run_id) or suffix != (run_id, "artifacts"):
+                raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
+            layout = ("workspaces", get_request_workspace(), str(mlflow_run.info.experiment_id))
+            if path.parts[-5:-2] == layout:
+                suffix = path.parts[-5:]
+            path = self._artifact_root.joinpath(*suffix)
+        if path.resolve() != path:
+            raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
         return path
 
     def _trace_info(self, experiment_id: str, trace_id: str) -> TraceInfo:
@@ -553,11 +567,9 @@ class MlflowStore:
     async def start_run(self, principal: Principal, run: Run) -> Run:
         def work() -> Run:
             experiment = self._experiment(run.project_id, writable=True)
-            try:
-                existing = self._mlflow_run(experiment.experiment_id, run.id)
+            existing = self._find_mlflow_run(experiment.experiment_id, run.id)
+            if existing is not None:
                 return Run.model_validate_json(self._run_file(existing).read_text(encoding="utf-8"))
-            except StoreError:
-                pass
             started = run.started_at or datetime.now(UTC)
             created = self._store.create_run(
                 experiment.experiment_id,
@@ -1256,7 +1268,7 @@ class MlflowStore:
         found = self._mlflow_run(experiment.experiment_id, run_id)
         root = self._local_artifacts(found) / "files"
         path = root.joinpath(*parts)
-        if not root.is_relative_to(self._artifact_root) or path.resolve() != path:
+        if path.resolve() != path:
             raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
         return path
 
@@ -1324,6 +1336,8 @@ class MlflowStore:
             experiment = self._experiment(project_id)
             found = self._mlflow_run(experiment.experiment_id, run_id)
             root = self._local_artifacts(found) / "files"
+            if root.resolve() != root:
+                raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
             if not root.is_dir():
                 return []
             return sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())

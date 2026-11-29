@@ -545,6 +545,16 @@ class ArtifactRootContract:
         assert await artifact_uri(store, "p2", "r3") == f"{root.resolve()}/{later.store.run_id}/artifacts"
         assert await store.get_run(ORG_A, "p2", "r3") == later
 
+        # A restored artifact folder keeps both layouts. MLflow's database still records the old paths.
+        moved = store_at(root.rename(tmp_path / "restored"))
+        assert await moved.get_run(ORG_A, "p1", "r1") == finished
+        assert await moved.list_artifacts(ORG_A, "p1", "r1") == ["summary.json"]
+        assert await moved.get_artifact(ORG_A, "p1", "r1", "summary.json") == b"old"
+        assert await moved.get_run(ORG_A, "p2", "r3") == later
+        await moved.put_artifact(ORG_A, "p2", "r3", "summary.json", b"restored")
+        assert await moved.get_artifact(ORG_A, "p2", "r3", "summary.json") == b"restored"
+        assert not root.exists()
+
 
 class TestMlflowStoreOnSqlite(
     StoreContract,
