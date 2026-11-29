@@ -557,6 +557,26 @@ class ArtifactRootContract:
         assert await moved.get_artifact(ORG_A, "p2", "r3", "summary.json") == b"restored"
         assert not root.exists()
 
+    async def test_a_relocated_modern_artifact_root_can_end_in_legacy_folder_names(
+        self, store_at: Callable[[Path], EvalStore], tmp_path
+    ) -> None:
+        from martian.evals.store.mlflow_local import workspace_name
+
+        first = await store_at(tmp_path / "first").create_project(ORG_A, Project(id="p1", name="First"))
+        experiment_id = str(int(first.store.experiment_id) + 1)
+        root = tmp_path / "workspaces" / workspace_name(ORG_A) / experiment_id
+        store = store_at(root)
+        project = await store.create_project(ORG_A, Project(id="p2", name="Second"))
+        assert project.store.experiment_id == experiment_id
+        run = await store.start_run(ORG_A, Run(id="r2", project_id="p2", source="local", state="running"))
+        await store.put_artifact(ORG_A, "p2", "r2", "summary.json", b"before")
+
+        moved = store_at(root.rename(tmp_path / "restored"))
+        assert await moved.get_run(ORG_A, "p2", "r2") == run
+        assert await moved.get_artifact(ORG_A, "p2", "r2", "summary.json") == b"before"
+        await moved.put_artifact(ORG_A, "p2", "r2", "summary.json", b"after")
+        assert await moved.get_artifact(ORG_A, "p2", "r2", "summary.json") == b"after"
+
 
 class TestMlflowStoreOnSqlite(
     StoreContract,

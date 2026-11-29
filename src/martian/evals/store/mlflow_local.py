@@ -214,6 +214,7 @@ _EPOCH = datetime.min.replace(tzinfo=UTC)
 _MLFLOW_TRACE_ID = re.compile(r"^tr-[0-9a-f]{32}$")
 _MLFLOW_RUN_ID = re.compile(r"^[0-9a-f]{32}$")
 _MLFLOW_SPAN_ID = re.compile(r"^[0-9a-f]{16}$")
+_RUN_METADATA_FILE = Path("martian", "run.json")
 _SAFE_FILTER_VALUE = re.compile(r"^[^'`\\]*$")
 _QUESTION_NAME = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
 _LENGTH_REFUSAL = re.compile(r"'[A-Za-z0-9_.\[\]]+' exceeds the maximum length of \d+ characters")
@@ -354,7 +355,7 @@ class MlflowStore:
         return found
 
     def _run_file(self, mlflow_run: Any) -> Path:
-        return self._local_artifacts(mlflow_run) / "martian" / "run.json"
+        return self._local_artifacts(mlflow_run) / _RUN_METADATA_FILE
 
     def _local_artifacts(self, mlflow_run: Any) -> Path:
         uri = mlflow_run.info.artifact_uri
@@ -375,7 +376,19 @@ class MlflowStore:
         directory = self._artifact_root.joinpath(*suffix)
         legacy_layout = ("workspaces", get_request_workspace(), str(mlflow_run.info.experiment_id))
         if path != directory and path.parts[-5:-2] == legacy_layout:
-            directory = self._artifact_root.joinpath(*path.parts[-5:])
+            legacy = self._artifact_root.joinpath(*path.parts[-5:])
+            if path == legacy:
+                directory = legacy
+            else:
+                # A former modern root may itself end in the legacy folder names.
+                restored = [
+                    candidate
+                    for candidate in (directory, legacy)
+                    if (metadata := candidate / _RUN_METADATA_FILE).resolve() == metadata and metadata.is_file()
+                ]
+                if len(restored) > 1:
+                    raise StoreError("conflict", "the run has artifacts in both local layouts")
+                directory = restored[0] if restored else legacy
         if directory.resolve() != directory:
             raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
         return directory
