@@ -381,8 +381,9 @@ def test_other_audio_payloads_are_retained_without_extraction(store, records):
     client = TestClient(create_app(store=store, records=records, principal=lambda: SINGLE_USER))
     reply = {
         "remote": {"audio": {"data": "https://recordings.example.test/clip.wav", "format": "wav"}},
+        "object_store": {"audio": {"data": "s3://recordings-example/test.wav", "format": "wav"}},
         "other_codec": {"audio": {"data": "Y2xpcA==", "format": "opus", "transcript": "hello"}},
-        "reference": {"audio": {"data": "external-id", "transcript": "hello"}},
+        "reference": {"audio": {"data": "external-id", "format": "wav", "transcript": "hello"}},
     }
     span = json_span(ROOT, attributes=[attribute("mlflow.spanOutputs", json.dumps(reply))])
     ingested = client.post("/v1/traces", content=json_body(span), headers=JSON)

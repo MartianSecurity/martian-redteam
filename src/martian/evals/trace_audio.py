@@ -132,21 +132,21 @@ def _extract(trace: Trace, source: TraceInfo | None) -> tuple[Trace, dict[str, b
         copied[uri] = store_clip(data, None)
         return copied[uri]
 
-    def audio_block(value: dict[str, Any]) -> dict[str, Any]:
+    def audio_block(value: dict[str, Any], *, explicit: bool = False) -> dict[str, Any]:
         data = value.get("data")
-        if not isinstance(data, str) or not data or data.startswith((_REFERENCE, "http://", "https://", "data:")):
+        if not isinstance(data, str) or not data or "://" in data or data.startswith("data:"):
             return value
         codec = value.get("format")
         expected = _FORMATS.get(codec, _MEDIA_TYPES.get(codec)) if isinstance(codec, str) else None
         if codec is not None and expected is None:
             return value
-        return {**value, "data": reference(data, expected) or data}
+        return {**value, "data": reference(data, expected if explicit else None) or data}
 
     def replace(value: Any) -> Any:
         if isinstance(value, dict):
             fields = {key: replace(item) for key, item in value.items()}
             if value.get("type") == "input_audio" and isinstance(value.get("input_audio"), dict):
-                fields["input_audio"] = audio_block(fields["input_audio"])
+                fields["input_audio"] = audio_block(fields["input_audio"], explicit=True)
             if isinstance(value.get("audio"), dict) and ("transcript" in value["audio"] or "format" in value["audio"]):
                 fields["audio"] = audio_block(fields["audio"])
             return fields

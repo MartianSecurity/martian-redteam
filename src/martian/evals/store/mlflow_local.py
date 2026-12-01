@@ -72,10 +72,11 @@ import os
 import re
 import shutil
 import stat
+import sys
 import uuid
 from collections import deque
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -709,21 +710,21 @@ class MlflowStore:
                 trace_metadata=metadata,
                 tags=tags,
             )
-            self._store.start_trace(info)
-            if attachments:
-                stored = self._trace_info(experiment.experiment_id, trace.id)
-                for name, data in attachments.items():
-                    self._write_artifact(self._trace_attachment_path(stored, name), data)
             root = _root_span(mlflow_id, trace, info.request_time)
             spans = [_mlflow_span(mlflow_id, s, info.request_time, root.span_id) for s in trace.spans]
-            self._store.log_spans(experiment.experiment_id, [root, *spans])
-            if info.state in (TraceState.IN_PROGRESS, TraceState.STATE_UNSPECIFIED):
-                # MLflow gives a trace in either state the state of its root span. Written again,
-                # with the times MLflow took from the spans, the trace keeps its own.
-                spanned = self._store.get_trace_info(mlflow_id)
-                self._store.start_trace(
-                    replace(info, request_time=spanned.request_time, execution_duration=spanned.execution_duration)
-                )
+            with self._trace_attachment_guard(recording=True) if attachments else nullcontext():
+                self._store.start_trace(info)
+                if attachments:
+                    stored = self._trace_info(experiment.experiment_id, trace.id)
+                    for name, data in attachments.items():
+                        self._write_artifact(self._trace_attachment_path(stored, name), data)
+                self._store.log_spans(experiment.experiment_id, [root, *spans])
+                if info.state in (TraceState.IN_PROGRESS, TraceState.STATE_UNSPECIFIED):
+                    # Preserve states that MLflow derives from a root span with no status.
+                    spanned = self._store.get_trace_info(mlflow_id)
+                    self._store.start_trace(
+                        replace(info, request_time=spanned.request_time, execution_duration=spanned.execution_duration)
+                    )
 
         await self._call(principal, work)
         for score in trace.scores:
@@ -943,21 +944,48 @@ class MlflowStore:
 
         await self._call(principal, work)
 
+    @contextmanager
+    def _trace_attachment_guard(self, *, recording: bool = False) -> Iterator[None]:
+        """Coordinate clip recording and pruning even when the CLI and UI run separately."""
+        busy = "Trace audio is being recorded or pruned; try again"
+        if sys.platform == "win32":
+            import msvcrt
+
+            with (self._artifact_root / ".trace-attachments.lock").open("a+b") as lock:
+                lock.seek(0)
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                except OSError:
+                    raise StoreError("conflict", busy) from None
+                yield
+        else:
+            import fcntl
+
+            with self._artifact_directory(self._artifact_root) as directory:
+                mode = fcntl.LOCK_SH if recording else fcntl.LOCK_EX
+                try:
+                    fcntl.flock(directory, mode | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise StoreError("conflict", busy) from None
+                yield
+
     def _hard_delete(self, experiment_id: str, infos: list[TraceInfo]) -> None:
         """Remove attachments before deleting tracking rows, leaving failed cleanup retryable."""
-        for start in range(0, len(infos), _DELETE_CHUNK):
-            batch = infos[start : start + _DELETE_CHUNK]
-            for info in batch:
-                directory = self._local_trace_artifacts(info)
-                if directory is None:
-                    continue
-                with suppress(FileNotFoundError):
-                    if os.name == "posix":
-                        with self._artifact_directory(directory) as parent:
-                            shutil.rmtree("attachments", dir_fd=parent)
-                    else:
-                        shutil.rmtree(directory / "attachments")
-            self._store.delete_traces(experiment_id, trace_ids=[info.trace_id for info in batch])
+        if infos:
+            with self._trace_attachment_guard():
+                for start in range(0, len(infos), _DELETE_CHUNK):
+                    batch = infos[start : start + _DELETE_CHUNK]
+                    for info in batch:
+                        directory = self._local_trace_artifacts(info)
+                        if directory is None:
+                            continue
+                        with suppress(FileNotFoundError):
+                            if os.name == "posix":
+                                with self._artifact_directory(directory) as parent:
+                                    shutil.rmtree("attachments", dir_fd=parent)
+                            else:
+                                shutil.rmtree(directory / "attachments")
+                    self._store.delete_traces(experiment_id, trace_ids=[info.trace_id for info in batch])
 
     async def delete_traces(self, principal: Principal, project_id: str, trace_ids: list[str]) -> list[str]:
         check_trace_deletion(trace_ids=trace_ids)
