@@ -26,6 +26,7 @@ READ_OPERATIONS = [
     ("post", "/v1/evals/overview"),
     ("post", "/v1/evals/quality-issues/search"),
     ("get", "/v1/evals/traces/{trace_id}"),
+    ("get", "/v1/evals/traces/{trace_id}/audio/{attachment_id}"),
     ("get", "/v1/evals/traces/{trace_id}/payload"),
     ("get", "/v1/evals/datasets"),
     ("get", "/v1/evals/datasets/{dataset_name}"),
