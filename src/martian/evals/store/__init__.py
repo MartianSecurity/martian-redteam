@@ -233,11 +233,18 @@ class EvalStore(Protocol):
     ) -> Run: ...
 
     # Traces.
-    async def record_trace(self, principal: Principal, trace: Trace) -> Trace:
+    async def record_trace(
+        self, principal: Principal, trace: Trace, *, attachments: dict[str, bytes] | None = None
+    ) -> Trace:
         """Store a trace (with its spans), for a case result or for live traffic, mapped with
         ``martian.evals.trace_conventions.map_trace``: the fields its spans' GenAI attributes give
-        are filled and the mapping version is kept in its metadata. Attributes are kept as given."""
+        are filled and the mapping version is kept in its metadata. Attachments are bytes addressed
+        by UUID within this trace's artifact directory."""
         ...
+
+    async def get_trace_attachment(
+        self, principal: Principal, project_id: str, trace_id: str, attachment_id: str
+    ) -> bytes | None: ...
 
     async def search_traces(self, principal: Principal, query: TraceQuery) -> Page[Trace]:
         """Traces without their spans. A page may hold fewer than ``limit`` traces, or none, and

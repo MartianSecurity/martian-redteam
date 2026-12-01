@@ -103,6 +103,7 @@ from martian.evals.records import RecordStore
 from martian.evals.runner import TargetCallError
 from martian.evals.server.projection import DEFAULT_PROJECT, expected_text, job_config, prompt_text, text_of
 from martian.evals.store import EvalStore, StoreError
+from martian.evals.trace_audio import record_trace_with_audio
 
 # The package defines these before it imports this module.
 from martian.evals.worker import Judge, JudgeError, JudgeRequest, JudgeResult, TargetCall, TargetReply, Work, Worker
@@ -540,7 +541,8 @@ async def _run_case(
             )
         )
     start_ms = started.timestamp() * 1000
-    trace = await store.record_trace(
+    trace = await record_trace_with_audio(
+        store,
         principal,
         Trace(
             id=tid,

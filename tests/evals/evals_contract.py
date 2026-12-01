@@ -1,7 +1,7 @@
 """The server's frozen evals API contract, for testing the core against it.
 
-``contracts/evals-api-v9.json`` is an unchanged copy of ``contracts/evals-api.json`` in
-MartianSecurity/MartianBackend at version 9 (``info.version``), generated there by
+``contracts/evals-api-v10.json`` is an unchanged copy of ``contracts/evals-api.json`` in
+MartianSecurity/MartianBackend at version 10 (``info.version``), generated there by
 ``scripts/evals-contract.py`` from the server's routes. When the server raises the version, copy
 the file again under the new version's name and update ``VERSION``.
 """
@@ -15,7 +15,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
-VERSION = "9"
+VERSION = "10"
 CONTRACT: dict[str, Any] = json.loads(
     (Path(__file__).parent / "contracts" / f"evals-api-v{VERSION}.json").read_text("utf-8")
 )

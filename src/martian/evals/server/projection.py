@@ -55,6 +55,7 @@ from martian.evals.model import (
 from martian.evals.repeats import flaky, reliability
 from martian.evals.server.schemas import EvalItemOut, EvalRunDetailOut, EvalRunOut
 from martian.evals.stats import wilson
+from martian.evals.trace_audio import audio_references
 from martian.evals.trace_conventions import MAPPING_KEY, MAPPING_VERSION, map_span, mapping_table
 
 DEFAULT_PROJECT = "default"
@@ -740,6 +741,11 @@ def trace_view(trace: Trace, trace_id: str) -> dict[str, Any]:
         fields = span.attributes
         mapped = map_span(span, version=version)
         start, end = span.start_ms or 0, span.end_ms or 0
+        audio = [
+            {"id": name, "content_type": kind, "direction": direction}
+            for direction, value in (("input", mapped.inputs), ("output", mapped.outputs))
+            for name, kind in dict(audio_references(value, trace_id)).items()
+        ]
         rows.append(
             {
                 "id": span.id,
@@ -754,6 +760,7 @@ def trace_view(trace: Trace, trace_id: str) -> dict[str, Any]:
                 "retrieved_documents": fields.get("mlflow.retrievedDocuments"),
                 "inputs": mapped.inputs,
                 "outputs": mapped.outputs,
+                **({"audio": audio} if audio else {}),
                 "status": {"code": SPAN_STATUS.get(span.status, "STATUS_CODE_UNSET")},
                 "attributes": fields,
                 "events": [],

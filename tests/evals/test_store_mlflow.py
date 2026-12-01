@@ -419,6 +419,29 @@ class TraceDeletionContract:
     metadata, its spans, its assessments and its place in a review queue. MLflow keeps one row: a
     linked trace's association with its MLflow run, which holds the two ids and nothing else."""
 
+    async def test_relocated_trace_attachments_follow_their_trace_lifetime(self, store_at, tmp_path):
+        root = tmp_path / "old-artifacts"
+        old = store_at(root)
+        await old.create_project(ORG_A, Project(id="p1", name="Support agent"))
+        clip_id = str(uuid.uuid4())
+        first, second = [trace(f"tr-{uuid.uuid4().hex}", minutes=minute) for minute in (0, 2)]
+        await old.record_trace(ORG_A, first, attachments={clip_id: b"old"})
+
+        restored = root.rename(tmp_path / "new-artifacts")
+        reopened = store_at(restored)
+        assert await reopened.get_trace_attachment(ORG_A, "p1", first.id, clip_id) == b"old"
+        await reopened.record_trace(ORG_A, second, attachments={clip_id: b"new"})
+        old_clip = restored / "traces" / first.id / "artifacts" / "attachments" / clip_id
+        new_clip = restored / "traces" / second.id / "artifacts" / "attachments" / clip_id
+        assert (old_clip.read_bytes(), new_clip.read_bytes()) == (b"old", b"new")
+        assert not root.exists()
+
+        assert await reopened.delete_traces_before(ORG_A, "p1", T0 + timedelta(minutes=1)) == [first.id]
+        assert not old_clip.exists()
+        assert new_clip.read_bytes() == b"new"
+        assert await reopened.delete_traces(ORG_A, "p1", [second.id]) == [second.id]
+        assert not new_clip.exists()
+
     async def test_a_deleted_trace_leaves_no_row_in_mlflows_tables_but_its_run_link(self, store: EvalStore) -> None:
         from sqlalchemy import MetaData, String, Table, func, inspect, or_, select
 

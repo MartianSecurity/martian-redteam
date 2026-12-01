@@ -27,6 +27,7 @@ READ_OPERATIONS = [
     ("post", "/v1/evals/overview"),
     ("post", "/v1/evals/quality-issues/search"),
     ("get", "/v1/evals/traces/{trace_id}"),
+    ("get", "/v1/evals/traces/{trace_id}/audio/{attachment_id}"),
     ("get", "/v1/evals/traces/{trace_id}/payload"),
     ("get", "/v1/evals/datasets"),
     ("get", "/v1/evals/datasets/{dataset_name}"),
@@ -80,7 +81,7 @@ def served(tmp_path):
 
 
 def test_the_copy_has_the_expected_contract_version():
-    assert CONTRACT["info"]["version"] == VERSION == "9"
+    assert CONTRACT["info"]["version"] == VERSION == "10"
     assert CONTRACT["info"]["title"] == "Martian Evals API"
 
 

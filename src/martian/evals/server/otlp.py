@@ -72,6 +72,7 @@ from martian.evals.server.dependencies import PrincipalDep, StoreDep
 from martian.evals.server.principal import Principal
 from martian.evals.server.runs import writable_project
 from martian.evals.store import EvalStore, StoreError
+from martian.evals.trace_audio import record_trace_with_audio
 from martian.evals.trace_conventions import MAPPING_KEY
 
 TRACES_PATH = "/v1/traces"
@@ -314,7 +315,7 @@ def _merged(trace_id: str, project: str, spans: list[Span], earlier: Trace | Non
 
 async def _write(store: EvalStore, principal: Principal, project: str, trace_id: str, spans: list[Span]) -> None:
     earlier = await store.get_trace(principal, project, trace_id)
-    await store.record_trace(principal, _merged(trace_id, project, spans, earlier))
+    await record_trace_with_audio(store, principal, _merged(trace_id, project, spans, earlier))
 
 
 def _answer(encoding: str, rejected: int, reasons: list[str]) -> Response:

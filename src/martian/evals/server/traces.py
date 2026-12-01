@@ -38,6 +38,7 @@ from martian.evals.server.projection import (
 )
 from martian.evals.server.schemas import TraceQuery
 from martian.evals.store import EvalStore
+from martian.evals.trace_audio import ATTACHMENT_ID, audio_references, audio_type
 
 router = APIRouter(prefix="/v1/evals", tags=["evaluation explorer"])
 
@@ -158,6 +159,41 @@ async def trace_detail(
 ) -> dict[str, Any]:
     found, info = await _trace(store, principal, trace_id, project_id)
     return {**trace_view(found, trace_id), "info": info}
+
+
+@router.get(
+    "/traces/{trace_id}/audio/{attachment_id}",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                mime: {"schema": {"type": "string", "format": "binary"}} for mime in ("audio/wav", "audio/mpeg")
+            }
+        }
+    },
+)
+async def trace_audio(
+    trace_id: Annotated[str, Path(pattern=TRACE_ID)],
+    attachment_id: Annotated[str, Path(pattern=ATTACHMENT_ID)],
+    principal: PrincipalDep,
+    store: StoreDep,
+    project_id: uuid.UUID | None = None,
+) -> Response:
+    found, _ = await _trace(store, principal, trace_id, project_id)
+    referenced = any(
+        name == attachment_id
+        for span in found.spans
+        for value in (span.inputs, span.outputs)
+        for name, _ in audio_references(value, trace_id)
+    )
+    if not referenced:
+        raise HTTPException(404, "Trace audio not found")
+    data = await store.get_trace_attachment(principal, found.project_id, trace_id, attachment_id)
+    if data is None or (kind := audio_type(data)) is None:
+        raise HTTPException(404, "Trace audio not found")
+    return Response(
+        data, media_type=kind, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+    )
 
 
 @router.get(

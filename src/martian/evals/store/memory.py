@@ -84,6 +84,7 @@ class MemoryStore:
         self._datasets: dict[tuple[str, str, str], tuple[DatasetVersion, list[Case]]] = {}
         self._runs: dict[tuple[str, str, str], Run] = {}
         self._traces: dict[tuple[str, str, str], Trace] = {}
+        self._trace_attachments: dict[tuple[str, str, str], dict[str, bytes]] = {}
         self._scores: dict[tuple[str, str, str], list[Score]] = {}
         self._scorers: dict[tuple[str, str, str], list[ScorerVersion]] = {}
         self._prompts: dict[tuple[str, str], tuple[Prompt, list[PromptVersion]]] = {}
@@ -244,15 +245,26 @@ class MemoryStore:
 
     # --- traces ------------------------------------------------------------------------------
 
-    async def record_trace(self, principal: Principal, trace: Trace) -> Trace:
+    async def record_trace(
+        self, principal: Principal, trace: Trace, *, attachments: dict[str, bytes] | None = None
+    ) -> Trace:
         self._project(principal, trace.project_id, writable=True)
         if trace.run_id is not None:
             self._run(principal, trace.project_id, trace.run_id)
         saved = map_trace(trace).model_copy(update={"scores": []})
-        self._traces[(_space(principal), trace.project_id, trace.id)] = saved
+        key = (_space(principal), trace.project_id, trace.id)
+        if attachments:
+            self._trace_attachments.setdefault(key, {}).update(attachments)
+        self._traces[key] = saved
         for score in trace.scores:
             await self.log_score(principal, trace.project_id, trace.id, score)
         return await self.get_trace(principal, trace.project_id, trace.id) or saved
+
+    async def get_trace_attachment(
+        self, principal: Principal, project_id: str, trace_id: str, attachment_id: str
+    ) -> bytes | None:
+        self._trace(principal, project_id, trace_id)
+        return self._trace_attachments.get((_space(principal), project_id, trace_id), {}).get(attachment_id)
 
     def _matching(self, principal: Principal, query: TraceQuery) -> list[Trace]:
         """Every trace the query matches, in its order, with the scores of each."""
@@ -322,6 +334,7 @@ class MemoryStore:
         deleted = [t for t in dict.fromkeys(trace_ids) if self._traces.pop((space, project_id, t), None) is not None]
         for trace_id in deleted:
             self._scores.pop((space, project_id, trace_id), None)
+            self._trace_attachments.pop((space, project_id, trace_id), None)
         for (s, p, _), items in self._items.items():
             if s == space and p == project_id:
                 for trace_id in deleted:

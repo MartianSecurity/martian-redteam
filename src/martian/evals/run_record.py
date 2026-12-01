@@ -107,8 +107,11 @@ from martian.evals.repeats import representative
 from martian.evals.server.principal import SINGLE_USER
 from martian.evals.server.projection import DEFAULT_PROJECT
 from martian.evals.simulation import GOAL, SIMULATOR_VERSION
+from martian.evals.trace_audio import record_trace_with_audio
 
 if TYPE_CHECKING:
+    from mlflow.entities import TraceInfo
+
     from martian.evals.local_runs import RunHold
 
 log = logging.getLogger("martian.evals.runner")
@@ -457,9 +460,9 @@ class RunRecorder:
             elif traces and case.attempt_traces:
                 result, attempt_ids = await self._record_attempts(case, result)
                 traced += attempt_ids
-            trace = self._trace(case, result, case_scores) if traces and case.trace is not None else None
-            if trace is not None:
-                saved = await self.store.record_trace(SINGLE_USER, trace)
+            if traces and case.trace is not None:
+                trace, source = self._trace(case, result, case_scores)
+                saved = await record_trace_with_audio(self.store, SINGLE_USER, trace, source=source)
                 stored = {score.scorer: score.store for score in saved.scores}
                 case_scores = [
                     score.model_copy(update={"trace_id": saved.id, "store": stored.get(score.scorer, StoreRef())})
@@ -520,7 +523,7 @@ class RunRecorder:
             if found is None:
                 continue
             scores = [self._attempt_score(result, label, verdict) for label, verdict in attempt.checks.items()]
-            trace = self._as_run_trace(
+            trace, source = self._as_run_trace(
                 found,
                 result,
                 name=f"{self.run.code} {result.case_id} attempt {attempt.number}",
@@ -529,7 +532,7 @@ class RunRecorder:
                 scores=scores,
                 tags={"martian.case_id": result.case_id, "martian.attempt": str(attempt.number)},
             )
-            saved = await self.store.record_trace(SINGLE_USER, trace)
+            saved = await record_trace_with_audio(self.store, SINGLE_USER, trace, source=source)
             attempts[position] = attempt.model_copy(update={"trace_id": saved.id, "latency_ms": trace.latency_ms})
             recorded.append(saved.id)
         verdict = {"passed": True, "failed": False}
@@ -599,7 +602,7 @@ class RunRecorder:
                 tags["martian.attempt"] = str(attempt)
             if result.simulated:
                 tags["martian.simulated"] = "true"
-            trace = self._as_run_trace(
+            trace, source = self._as_run_trace(
                 trace_json,
                 result,
                 name=f"{prefix} turn {turn.number}",
@@ -610,7 +613,7 @@ class RunRecorder:
                 inputs=turn.inputs,
                 session_id=session_id,
             )
-            saved = await self.store.record_trace(SINGLE_USER, trace)
+            saved = await record_trace_with_audio(self.store, SINGLE_USER, trace, source=source)
             written[position] = turn.model_copy(update={"trace_id": saved.id, "latency_ms": trace.latency_ms})
             recorded.append(saved.id)
         return written, recorded
@@ -653,7 +656,7 @@ class RunRecorder:
             created_at=result.finished_at,
         )
 
-    def _trace(self, case: GradedCase, result: CaseResult, scores: list[Score]) -> Trace:
+    def _trace(self, case: GradedCase, result: CaseResult, scores: list[Score]) -> tuple[Trace, TraceInfo]:
         """The case's trace from MLflow's evaluation harness, as a trace of this run."""
         assert self.run is not None and case.trace is not None
         record = case.record
@@ -679,7 +682,7 @@ class RunRecorder:
         tags: dict[str, str],
         inputs: dict[str, Any] | None = None,
         session_id: str | None = None,
-    ) -> Trace:
+    ) -> tuple[Trace, TraceInfo]:
         """A trace MLflow's evaluation harness recorded (its JSON), as a trace of this run under a
         new id, with ``output`` as its response and ``scores`` as its assessments. Its request is
         the input under ``input_key`` of ``inputs`` (a conversation turn's), else of the case's.
@@ -689,7 +692,8 @@ class RunRecorder:
         from martian.evals.store.mlflow_local import trace_from_mlflow
 
         assert self.run is not None
-        trace = trace_from_mlflow(MlflowTrace.from_json(found), DEFAULT_PROJECT)
+        source = MlflowTrace.from_json(found)
+        trace = trace_from_mlflow(source, DEFAULT_PROJECT)
         trace_id = "tr-" + uuid.uuid4().hex
         given = result.inputs if inputs is None else inputs
         message = given.get(self.suite.input_key)
@@ -707,7 +711,7 @@ class RunRecorder:
         }
         if session_id is not None:
             update["session_id"] = session_id
-        return trace.model_copy(update=update)
+        return trace.model_copy(update=update), source.info
 
     def reference(self) -> dict[str, str]:
         """Where the run was recorded: its id, its code and the data folder."""
