@@ -1646,6 +1646,13 @@
             "title": "Page",
             "type": "integer"
           },
+          "positions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Positions",
+            "type": "object"
+          },
           "query": {
             "default": "",
             "title": "Query",
@@ -1677,12 +1684,18 @@
               }
             ],
             "title": "Total Pages"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
           }
         },
         "required": [
           "name",
           "page",
-          "limit"
+          "limit",
+          "version",
+          "positions"
         ],
         "title": "EvalDatasetItemsOut",
         "type": "object"
@@ -5280,6 +5293,79 @@
         ]
       }
     },
+    "/v1/evals/datasets/{dataset_name}/items/detail": {
+      "get": {
+        "operationId": "get_dataset_item_v1_evals_datasets__dataset_name__items_detail_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_name",
+            "required": true,
+            "schema": {
+              "title": "Dataset Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Version",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "position",
+            "required": true,
+            "schema": {
+              "exclusiveMaximum": 4000,
+              "minimum": 0,
+              "title": "Position",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalDatasetItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Dataset Item",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
     "/v1/evals/judge-model": {
       "get": {
         "operationId": "judge_model_v1_evals_judge_model_get",
@@ -6493,83 +6579,6 @@
           }
         },
         "summary": "Create Trace Annotation",
-        "tags": [
-          "evaluation explorer"
-        ]
-      }
-    },
-    "/v1/evals/traces/{trace_id}/audio/{attachment_id}": {
-      "get": {
-        "operationId": "trace_audio_v1_evals_traces__trace_id__audio__attachment_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "trace_id",
-            "required": true,
-            "schema": {
-              "pattern": "^tr-[a-f0-9]{32}$",
-              "title": "Trace Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "attachment_id",
-            "required": true,
-            "schema": {
-              "pattern": "^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$",
-              "title": "Attachment Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "project_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Project Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "audio/mpeg": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              },
-              "audio/wav": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Trace Audio",
         "tags": [
           "evaluation explorer"
         ]

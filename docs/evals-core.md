@@ -250,7 +250,8 @@ version 4 of the server's frozen contract (`contracts/evals-api.json` in Martian
 | `POST /v1/evals/quality-issues/search` | The Quality issues page: the execution errors and failed boolean feedback among the newest 1,000 traces the query matches, grouped, with how many are still open ([the Overview and Quality issues](#the-overview-and-quality-issues)) | Store |
 | `GET /v1/evals/traces/{trace_id}` | One trace's spans, usage and MLflow-shaped `info` | Store |
 | `GET /v1/evals/traces/{trace_id}/payload` | The trace as a download: `trace_info` and its spans in the model's form | Store |
-| `GET /v1/evals/datasets`, `/datasets/{name}`, `/datasets/{name}/items` | The published datasets, one and a page of its cases | Store |
+| `GET /v1/evals/datasets`, `/datasets/{name}`, `/datasets/{name}/items` | The published datasets, one dataset, and a case preview page with its version and zero-based positions | Store |
+| `GET /v1/evals/datasets/{name}/items/detail` | Complete prompt and expected text for the page's `item_id`, `position`, and `version`. A changed dataset version returns 409 | Store |
 
 The core adds read routes of its own, which the server's contract does not have:
 
@@ -429,7 +430,7 @@ routes, and `tests/evals/test_blind_review.py` blind double review: a second rev
 nothing of the first answer through the routes until they answer, the answers given blind, a
 viewer-specific calibration statistics, and the agreement on blind answers.
 `tests/evals/test_read_contract.py` checks each operation and the schemas it uses against a copy
-of the contract (`tests/evals/contracts/evals-api-v9.json`, unchanged from the server; see
+of the contract (`tests/evals/contracts/evals-api-v10.json`, unchanged from the server; see
 `tests/evals/evals_contract.py`) and validates the responses against it, with UUIDs and
 date-times checked.
 

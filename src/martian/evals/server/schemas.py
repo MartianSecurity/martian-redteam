@@ -43,6 +43,8 @@ class EvalDatasetItemsOut(BaseModel):
     has_next: bool = False
     scan_truncated: bool = False
     items: list[EvalDatasetItemOut] = []
+    version: str
+    positions: dict[str, int]
 
 
 class EvalItemOut(BaseModel):

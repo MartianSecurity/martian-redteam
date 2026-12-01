@@ -29,6 +29,7 @@ GLOBAL_PREFIX = "martian:"
 SEARCH_LIMIT = 4000
 CASE_PAGE = 1000
 PREVIEW = 360
+DATASET_CHANGED = "Dataset version changed. Refresh the records and open the item again."
 
 
 def dataset_out(dataset: DatasetVersion) -> EvalDatasetOut:
@@ -74,6 +75,12 @@ async def find_published(store: EvalStore, principal: Principal, name: str) -> D
     return found
 
 
+async def ensure_dataset_version(store: EvalStore, principal: Principal, dataset: DatasetVersion) -> None:
+    current = await store.get_dataset(principal, DEFAULT_PROJECT, dataset.id)
+    if current is None or current.digest != dataset.digest:
+        raise HTTPException(409, DATASET_CHANGED)
+
+
 @router.get("/datasets", response_model=list[EvalDatasetOut])
 async def list_datasets(principal: PrincipalDep, store: StoreDep) -> list[EvalDatasetOut]:
     return [dataset_out(dataset) for dataset in await published(store, principal)]
@@ -94,6 +101,7 @@ async def list_dataset_items(
             422, "Dataset pages are limited to the first 4,000 records; narrow the search or use the operator export"
         )
     dataset = await find_published(store, principal, dataset_name)
+    offset = (page - 1) * limit
     needle = q.strip().casefold()
     truncated = False
     if needle:
@@ -104,19 +112,21 @@ async def list_dataset_items(
             if found.next_cursor is None:
                 break
         truncated = len(cases) > SEARCH_LIMIT
-        rows = [
-            item
-            for item in map(dataset_item, cases[:SEARCH_LIMIT])
+        matching = [
+            (position, item)
+            for position, item in enumerate(map(dataset_item, cases[:SEARCH_LIMIT]))
             if needle in " ".join((item.id, item.prompt, item.expected, item.status)).casefold()
         ]
-        total = len(rows)
-        shown = rows[(page - 1) * limit : page * limit]
+        total = len(matching)
+        shown = matching[offset : offset + limit]
     else:
-        found = await store.read_cases(principal, DEFAULT_PROJECT, dataset.id, offset=(page - 1) * limit, limit=limit)
+        found = await store.read_cases(principal, DEFAULT_PROJECT, dataset.id, offset=offset, limit=limit)
         total = dataset.case_count
-        shown = [dataset_item(case) for case in found.items]
+        shown = list(enumerate(map(dataset_item, found.items), start=offset))
+    await ensure_dataset_version(store, principal, dataset)
     return EvalDatasetItemsOut(
         name=dataset_name,
+        version=dataset.digest,
         page=page,
         limit=limit,
         query=q,
@@ -126,9 +136,29 @@ async def list_dataset_items(
         scan_truncated=truncated,
         items=[
             item.model_copy(update={"prompt": item.prompt[:PREVIEW], "expected": item.expected[:PREVIEW]})
-            for item in shown
+            for _, item in shown
         ],
+        positions={item.id: position for position, item in shown},
     )
+
+
+@router.get("/datasets/{dataset_name}/items/detail", response_model=EvalDatasetItemOut)
+async def get_dataset_item(
+    dataset_name: str,
+    item_id: Annotated[str, Query(min_length=1)],
+    version: Annotated[str, Query(min_length=1)],
+    position: Annotated[int, Query(ge=0, lt=SEARCH_LIMIT)],
+    principal: PrincipalDep,
+    store: StoreDep,
+) -> EvalDatasetItemOut:
+    dataset = await find_published(store, principal, dataset_name)
+    if version != dataset.digest:
+        raise HTTPException(409, DATASET_CHANGED)
+    page = await store.read_cases(principal, DEFAULT_PROJECT, dataset.id, offset=position, limit=1)
+    await ensure_dataset_version(store, principal, dataset)
+    if not page.items or page.items[0].id != item_id:
+        raise HTTPException(404, "Dataset record not found")
+    return dataset_item(page.items[0])
 
 
 @router.get("/datasets/{dataset_name}", response_model=EvalDatasetOut)

@@ -7,8 +7,9 @@ import asyncio
 import pytest
 from fastapi.testclient import TestClient
 
+from martian.evals.model import Case
 from martian.evals.records.sql import SqlRecordStore
-from martian.evals.server import SINGLE_USER, create_app
+from martian.evals.server import DEFAULT_PROJECT, SINGLE_USER, create_app
 from martian.evals.store import MemoryStore
 from tests.evals.evals_contract import CONTRACT, VERSION, operation, references, validate_request, validate_response
 from tests.evals.read_fixture import seed
@@ -31,6 +32,7 @@ READ_OPERATIONS = [
     ("get", "/v1/evals/datasets"),
     ("get", "/v1/evals/datasets/{dataset_name}"),
     ("get", "/v1/evals/datasets/{dataset_name}/items"),
+    ("get", "/v1/evals/datasets/{dataset_name}/items/detail"),
 ]
 
 # The fields of the server's untyped responses, from the code that builds them in
@@ -79,7 +81,7 @@ def served(tmp_path):
 
 
 def test_the_copy_has_the_expected_contract_version():
-    assert CONTRACT["info"]["version"] == VERSION == "9"
+    assert CONTRACT["info"]["version"] == VERSION == "10"
     assert CONTRACT["info"]["title"] == "Martian Evals API"
 
 
@@ -133,6 +135,45 @@ def test_a_refused_parameter_is_the_contracts_validation_error(served):
     response = client.get("/v1/evals/traces/not-a-trace")
     assert response.status_code == 422
     validate_response("get", "/v1/evals/traces/{trace_id}", response.json(), 422)
+
+
+def test_dataset_record_detail_returns_complete_fields_for_the_exact_id(served):
+    client, seeded = served
+    prompt = "Invoice details.\n" * 35 + "Final line."
+    expected = '{"note":"' + "Check the invoice. " * 24 + '","approved":true}'
+    dataset = asyncio.run(
+        seeded.store.create_dataset(
+            SINGLE_USER,
+            DEFAULT_PROJECT,
+            "invoice-checks",
+            [
+                Case(id="first", inputs={"message": "Where is the receipt?"}),
+                Case(id="invoice/1", inputs={"message": prompt}, expectations={"expected_response": expected}),
+            ],
+        )
+    )
+    items_path = "/v1/evals/datasets/invoice-checks/items"
+    for params in ({"page": 2, "limit": 1}, {"q": "Final line."}):
+        preview = client.get(items_path, params=params).json()
+        assert preview["version"] == dataset.digest
+        assert preview["positions"] == {"invoice/1": 1}
+        assert [(item["prompt"], item["expected"]) for item in preview["items"]] == [(prompt[:360], expected[:360])]
+
+    path = items_path + "/detail"
+    locator = {"item_id": "invoice/1", "version": dataset.digest, "position": 1}
+    response = client.get(path, params=locator)
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": "invoice/1",
+        "prompt": prompt,
+        "expected": expected,
+        "status": "ACTIVE",
+        "usable": True,
+    }
+    validate_response("get", "/v1/evals/datasets/{dataset_name}/items/detail", response.json())
+    assert client.get(path, params={**locator, "position": 0}).status_code == 404
+    assert client.get(path, params={**locator, "version": "old"}).status_code == 409
+    assert client.get(path, params={**locator, "position": 4000}).status_code == 422
 
 
 def test_the_ui_trace_query_is_the_contracts():
