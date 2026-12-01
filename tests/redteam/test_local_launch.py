@@ -17,6 +17,7 @@ from typer.testing import CliRunner
 from martian.cli import app as cli
 from martian.evals.local import create_local_app
 from martian.evals.server.principal import SINGLE_USER
+from martian.redteam.model import RedteamRun
 from martian.redteam.store import RedteamStore
 from tests.redteam.target_servers import json_server
 
@@ -217,22 +218,12 @@ def test_a_run_whose_server_stopped_can_be_stopped_or_resumed(ui, agent):
     assert wait_for(ui, "ui-4", {"completed"})["counts"]["attempts"] == 2
 
 
-def test_a_run_the_launcher_did_not_start_cannot_be_resumed_here(ui, agent, tmp_path):
-    _, url, _ = agent
-    target = define(ui, url)
-    started = ui.post(
-        "/v1/local/redteam/runs", json={"run_file": run_file(url), "target_id": target["id"], "request_id": "ui-5"}
-    )
-    assert started.status_code == 202, started.text
-    wait_for(ui, "ui-5", {"completed"})
+def test_a_run_the_launcher_did_not_start_cannot_be_resumed_here(ui):
     records = ui.app_state.martian_evals_records
-    run = stored(ui, "ui-5")
-    provenance = run.without_local_launch().provenance | {"launch": run.provenance["launch"]}
-    asyncio.run(
-        RedteamStore(records).save(
-            run.model_copy(update={"state": "cancelled", "provenance": provenance}), principal=SINGLE_USER
-        )
-    )
+    launch = {"run_file": run_file("http://127.0.0.1:1/chat"), "target_id": "other-launcher-target"}
+    run = RedteamRun(id="ui-5", state="cancelled", catalog_version="fixture", provenance={"launch": launch})
+    asyncio.run(RedteamStore(records).save(run, principal=SINGLE_USER))
+    assert stored(ui, run.id).provenance.get("launch") == launch
     refused = ui.post("/v1/local/redteam/runs/ui-5/resume")
     assert refused.status_code == 409 and "no verified local launch" in refused.text
 
