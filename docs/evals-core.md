@@ -429,7 +429,7 @@ routes, and `tests/evals/test_blind_review.py` blind double review: a second rev
 nothing of the first answer through the routes until they answer, the answers given blind, a
 viewer-specific calibration statistics, and the agreement on blind answers.
 `tests/evals/test_read_contract.py` checks each operation and the schemas it uses against a copy
-of the contract (`tests/evals/contracts/evals-api-v8.json`, unchanged from the server; see
+of the contract (`tests/evals/contracts/evals-api-v9.json`, unchanged from the server; see
 `tests/evals/evals_contract.py`) and validates the responses against it, with UUIDs and
 date-times checked.
 
@@ -3405,6 +3405,36 @@ the packaged UI to read `hostedRoutes`.
 An application's traces show in **Traces**, and their conversations in **Sessions**, in either of
 two ways: MLflow tracing writes them straight into the data folder, as below, or any OpenTelemetry
 SDK sends them to the running `martian ui` ([over OpenTelemetry](#over-opentelemetry)).
+
+#### Audio in traces
+
+Record WAV or MP3 in a span's inputs or outputs. For direct capture, start the local edition,
+use the tracking environment in this section and attach clips with MLflow's `Attachment` type.
+
+```python
+import mlflow
+from mlflow.tracing.attachments import Attachment
+
+with mlflow.start_span(name="Evaluate a recorded call") as span:
+    span.set_inputs({"caller": Attachment.from_file("caller.wav", content_type="audio/wav")})
+    span.set_outputs({
+        "agent": Attachment.from_file("reply.mp3", content_type="audio/mpeg"),
+        "transcript": "I moved your test appointment to 3 PM.",
+    })
+```
+
+Over OTLP, Martian also accepts the base64 WAV/MP3 bytes in a chat `input_audio` content part,
+an `audio` response with a transcript or format, or a WAV/MP3 data URI. It writes those bytes as
+native MLflow trace artifacts and keeps references in the recorded span. The OTLP request limit
+applies to the encoded payload. Playback reads up to 50 MiB per recording.
+
+In **Evals → Traces**, or **View trace** on a saved result, select the recorded span and choose
+**Load audio** in **Inputs / outputs** or **Messages**. To read a clip from code, use
+`GET /v1/evals/traces/{trace_id}/audio/{attachment_id}` with the same project as the trace.
+Each span's optional `audio` field lists its attachment IDs, directions and MIME types.
+Use custom code to measure the recorded signal and log the measurements as trace feedback,
+or run [MLflow scorers on the saved traces](https://mlflow.org/docs/latest/genai/eval-monitor/running-evaluation/traces/).
+The recording stays in its source workspace's trace artifact store.
 
 An application instrumented with MLflow tracing (`@mlflow.trace`, `mlflow.start_span` or an MLflow
 autolog integration) can record its traces straight into the data folder. MLflow's own client

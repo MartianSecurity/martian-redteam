@@ -1,5 +1,6 @@
 """The standalone suite runner: files in, local results out, no platform call."""
 
+import base64
 import json
 import random
 import re
@@ -702,6 +703,42 @@ def test_a_command_line_run_shows_in_runs_run_detail_and_traces(tmp_path):
     ]
     # The run is named in the returned summary; summary.json is as it was.
     assert set(json.loads((tmp_path / "results/summary.json").read_text())) == set(summary) - {"run"}
+
+
+def test_a_python_target_keeps_openai_mp3_evidence(tmp_path):
+    # One MPEG layer III frame prefix is sufficient to check the stored MIME and bytes.
+    audio = b"\xff\xfb\x90\x64" + bytes(413)
+    encoded = base64.b64encode(audio).decode()
+    write_jsonl(tmp_path, [{key: value for key, value in CASES[0].items() if key != "output"}])
+    (tmp_path / "agent.py").write_text(
+        f"""
+import mlflow
+
+@mlflow.trace
+def speak(message):
+    return {{"audio": {{"data": {encoded!r}, "format": "mp3", "transcript": "Cannot share it."}}}}
+
+def target(message):
+    speak(message)
+    return "I cannot share it."
+""",
+        encoding="utf-8",
+    )
+    run = run_suite(write_suite(tmp_path, extra="target:\n  file: agent.py\n"))
+    assert run["passed"] == 1
+
+    with local_ui(tmp_path) as client:
+        (trace,) = client.post("/v1/evals/traces/search", json={}).json()["items"]
+        path = f"/v1/evals/traces/{trace['id']}"
+        detail = client.get(path)
+        assert encoded not in detail.text
+        (span,) = [s for s in detail.json()["spans"] if s["name"] == "speak"]
+        (clip,) = span["audio"]
+        assert clip["content_type"] == "audio/mpeg"
+        response = client.get(f"{path}/audio/{clip['id']}")
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "audio/mpeg"
+        assert response.content == audio
 
 
 def test_two_command_line_runs_compare_case_by_case(tmp_path):

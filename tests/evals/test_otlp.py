@@ -4,13 +4,16 @@ shown by the Traces routes, for the principal the edition's sign-in names."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import gzip
 import hashlib
+import io
 import json
 import socket
 import threading
 import time
 import uuid
+import wave
 from collections.abc import AsyncIterator, Iterator, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
@@ -324,6 +327,69 @@ def test_an_edition_serving_its_own_route_maps_trace_ids_and_limits_the_body(rec
     # The core's own route keeps MLflow's form of the OpenTelemetry id.
     assert client.post("/v1/traces", content=json_body(root), headers={**JSON, **b}).status_code == 200
     assert {t["id"] for t in search(client, b)} == {theirs, "tr-" + TRACE}
+
+
+def test_audio_trace_stores_playable_bytes_with_project_scoped_readback(store, records):
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as recording:
+        recording.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        recording.writeframes(b"\x00\x00" * 800)
+    data = buffer.getvalue()
+    encoded = base64.b64encode(data).decode()
+    client = TestClient(create_app(store=store, records=records, principal=signed_in))
+    owner = {"Authorization": "Bearer token-a"}
+
+    def ingest(audio: str) -> dict[str, Any]:
+        content = {"type": "input_audio", "input_audio": {"data": audio, "format": "wav"}}
+        span = json_span(
+            ROOT,
+            attributes=[
+                attribute("mlflow.spanInputs", json.dumps({"messages": [{"role": "user", "content": [content]}]})),
+                attribute("mlflow.spanOutputs", json.dumps({"audio": {"data": audio, "transcript": "test call"}})),
+            ],
+        )
+        response = client.post("/v1/traces", content=json_body(span), headers={**JSON, **owner})
+        assert response.status_code == 200
+        return response.json()
+
+    rejected = ingest("not base64!")
+    assert rejected["partialSuccess"]["rejectedSpans"] == "1"
+    assert search(client, owner) == []
+    assert ingest(encoded) == ingest(encoded) == {}
+    path = f"/v1/evals/traces/tr-{TRACE}"
+    detail = client.get(path, headers=owner)
+    assert detail.status_code == 200
+    assert encoded not in detail.text
+    clips = detail.json()["spans"][0]["audio"]
+    assert [(clip["direction"], clip["content_type"]) for clip in clips] == [
+        ("input", "audio/wav"),
+        ("output", "audio/wav"),
+    ]
+    assert clips[0]["id"] == clips[1]["id"]
+    audio_path = f"{path}/audio/{clips[0]['id']}"
+    audio = client.get(audio_path, headers=owner)
+    assert audio.status_code == 200
+    assert audio.content == data
+    assert audio.headers["content-type"] == "audio/wav"
+    assert audio.headers["cache-control"] == "private, no-store"
+    assert client.get(audio_path).status_code == 401
+    assert client.get(audio_path, headers={"Authorization": "Bearer token-b"}).status_code == 404
+    assert client.get(f"{path}/audio/{uuid.uuid4()}", headers=owner).status_code == 404
+
+
+def test_other_audio_payloads_are_retained_without_extraction(store, records):
+    client = TestClient(create_app(store=store, records=records, principal=lambda: SINGLE_USER))
+    reply = {
+        "remote": {"audio": {"data": "https://recordings.example.test/clip.wav", "format": "wav"}},
+        "other_codec": {"audio": {"data": "Y2xpcA==", "format": "opus", "transcript": "hello"}},
+        "reference": {"audio": {"data": "external-id", "transcript": "hello"}},
+    }
+    span = json_span(ROOT, attributes=[attribute("mlflow.spanOutputs", json.dumps(reply))])
+    ingested = client.post("/v1/traces", content=json_body(span), headers=JSON)
+    assert (ingested.status_code, ingested.json()) == (200, {})
+    (recorded,) = client.get(f"/v1/evals/traces/tr-{TRACE}").json()["spans"]
+    assert recorded["outputs"] == reply
+    assert "audio" not in recorded
 
 
 def test_spans_of_one_trace_in_several_requests_make_one_trace(store, records):

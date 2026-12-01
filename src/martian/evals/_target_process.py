@@ -36,6 +36,7 @@ it. Elsewhere the paths are not hidden, and ``files`` says why.
 
 from __future__ import annotations
 
+import base64
 import ctypes
 import importlib.util
 import inspect
@@ -50,6 +51,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 TARGET_MODULE = "martian_evals_target"
+_INLINE_AUDIO_BYTES = 50 * 1024 * 1024
 
 # Landlock (include/uapi/linux/landlock.h). The system call numbers are the same on every
 # architecture Linux added them to at once.
@@ -150,6 +152,25 @@ def hide(private: list[str]) -> str | None:
     return None
 
 
+def _span_with_audio(span: Any) -> dict[str, Any]:
+    # The child discards this trace instead of exporting it. Put the supported
+    # media into its span payload so the parent can persist its own attachments.
+    recorded: dict[str, Any] = span.to_dict()
+    for clip in span._attachments.values():
+        if clip.content_type not in ("audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3"):
+            continue
+        data = clip.content_bytes
+        if len(data) > _INLINE_AUDIO_BYTES:
+            continue
+        reference = json.dumps(clip.ref(span.trace_id))
+        encoded = json.dumps(f"data:{clip.content_type};base64,{base64.b64encode(data).decode('ascii')}")
+        attributes = recorded.get("attributes", {})
+        for name, value in attributes.items():
+            if isinstance(value, str):
+                attributes[name] = value.replace(reference, encoded)
+    return recorded
+
+
 class _Tracer:
     """Captures the MLflow spans of each call, so the parent can add them to the case's trace: each
     call runs in a span of its own, and the spans under it are taken from MLflow's memory before
@@ -181,7 +202,7 @@ class _Tracer:
                 if trace is None:
                     return value, failure, None
                 info = trace.info.to_dict()
-                spans = [span.to_dict() for span in trace.span_dict.values() if span.span_id != root.span_id]
+                spans = [_span_with_audio(span) for span in trace.span_dict.values() if span.span_id != root.span_id]
             self._manager.pop_trace(root._span.context.trace_id)  # nothing to export when the span ends
         if not spans:
             return value, failure, None

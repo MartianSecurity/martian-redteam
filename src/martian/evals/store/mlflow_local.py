@@ -70,6 +70,7 @@ import json
 import math
 import os
 import re
+import shutil
 import stat
 import uuid
 from collections import deque
@@ -103,6 +104,7 @@ from mlflow.genai.label_schemas import InputCategorical, InputNumeric, InputPass
 
 from martian.evals._mlflow import (
     IS_PROMPT_TAG_KEY,
+    MLFLOW_ARTIFACT_LOCATION,
     RUN_ARTIFACT_URI_LENGTH,
     TRACE_PREVIEW_LENGTH,
     PromptRegistryStore,
@@ -114,6 +116,7 @@ from martian.evals._mlflow import (
     get_request_workspace,
     hide_sql_parameters,
     load_dataset_records,
+    local_trace_path,
     trace_page_token,
 )
 from martian.evals._sql import (
@@ -166,6 +169,7 @@ from martian.evals.store import (
     check_trace_deletion,
     text_matches,
 )
+from martian.evals.trace_audio import ATTACHMENT_ID, AUDIO_BYTES
 from martian.evals.trace_conventions import map_trace
 
 if TYPE_CHECKING:
@@ -373,10 +377,25 @@ class MlflowStore:
         suffix = (run_id, "artifacts")
         if not _MLFLOW_RUN_ID.fullmatch(run_id) or path.parts[-2:] != suffix:
             raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
+        return self._local_artifact_layout(
+            path, suffix, mlflow_run.info.experiment_id, "run", _RUN_METADATA_FILE, Path.is_file
+        )
+
+    def _local_artifact_layout(
+        self,
+        path: Path,
+        suffix: tuple[str, ...],
+        experiment_id: str | None,
+        owner: str,
+        marker: str | Path,
+        present: Callable[[Path], bool],
+    ) -> Path:
+        """Rebase MLflow's persisted locator under this store's current artifact root."""
         directory = self._artifact_root.joinpath(*suffix)
-        legacy_layout = ("workspaces", get_request_workspace(), str(mlflow_run.info.experiment_id))
-        if path != directory and path.parts[-5:-2] == legacy_layout:
-            legacy = self._artifact_root.joinpath(*path.parts[-5:])
+        workspace = get_request_workspace()
+        legacy_layout = ("workspaces", workspace, str(experiment_id))
+        if workspace is not None and path != directory and path.parts[: -len(suffix)][-3:] == legacy_layout:
+            legacy = self._artifact_root.joinpath("workspaces", workspace, str(experiment_id), *suffix)
             if path == legacy:
                 directory = legacy
             else:
@@ -384,13 +403,13 @@ class MlflowStore:
                 restored = [
                     candidate
                     for candidate in (directory, legacy)
-                    if (metadata := candidate / _RUN_METADATA_FILE).resolve() == metadata and metadata.is_file()
+                    if (entry := candidate / marker).resolve() == entry and present(entry)
                 ]
                 if len(restored) > 1:
-                    raise StoreError("conflict", "the run has artifacts in both local layouts")
+                    raise StoreError("conflict", f"the {owner} has artifacts in both local layouts")
                 directory = restored[0] if restored else legacy
         if directory.resolve() != directory:
-            raise StoreError("invalid", "an artifact must stay inside its run's local artifact directory")
+            raise StoreError("invalid", f"an artifact must stay inside its {owner}'s local artifact directory")
         return directory
 
     def _trace_info(self, experiment_id: str, trace_id: str) -> TraceInfo:
@@ -638,7 +657,9 @@ class MlflowStore:
 
     # --- traces ------------------------------------------------------------------------------
 
-    async def record_trace(self, principal: Principal, trace: Trace) -> Trace:
+    async def record_trace(
+        self, principal: Principal, trace: Trace, *, attachments: dict[str, bytes] | None = None
+    ) -> Trace:
         trace = map_trace(trace)
 
         def work() -> None:
@@ -689,6 +710,10 @@ class MlflowStore:
                 tags=tags,
             )
             self._store.start_trace(info)
+            if attachments:
+                stored = self._trace_info(experiment.experiment_id, trace.id)
+                for name, data in attachments.items():
+                    self._write_artifact(self._trace_attachment_path(stored, name), data)
             root = _root_span(mlflow_id, trace, info.request_time)
             spans = [_mlflow_span(mlflow_id, s, info.request_time, root.span_id) for s in trace.spans]
             self._store.log_spans(experiment.experiment_id, [root, *spans])
@@ -706,6 +731,33 @@ class MlflowStore:
         saved = await self.get_trace(principal, trace.project_id, trace.id)
         assert saved is not None
         return saved
+
+    def _local_trace_artifacts(self, info: TraceInfo) -> Path | None:
+        directory = local_trace_path(info.tags.get(MLFLOW_ARTIFACT_LOCATION, ""))
+        if directory is None:
+            return None
+        suffix = ("traces", info.trace_id, "artifacts")
+        if not _MLFLOW_TRACE_ID.fullmatch(info.trace_id) or directory.parts[-3:] != suffix:
+            raise StoreError("invalid", "Trace attachment location is unavailable")
+        return self._local_artifact_layout(directory, suffix, info.experiment_id, "trace", "attachments", Path.is_dir)
+
+    def _trace_attachment_path(self, info: TraceInfo, attachment_id: str) -> Path:
+        directory = self._local_trace_artifacts(info)
+        if directory is None or not re.fullmatch(ATTACHMENT_ID, attachment_id):
+            raise StoreError("invalid", "Trace attachment location is unavailable")
+        return directory / "attachments" / attachment_id
+
+    async def get_trace_attachment(
+        self, principal: Principal, project_id: str, trace_id: str, attachment_id: str
+    ) -> bytes | None:
+        def work() -> bytes | None:
+            info = self._trace_info(self._experiment(project_id).experiment_id, trace_id)
+            data = self._read_artifact(self._trace_attachment_path(info, attachment_id), AUDIO_BYTES + 1)
+            if data is not None and len(data) > AUDIO_BYTES:
+                raise StoreError("invalid", "Trace audio is larger than 50 MB")
+            return data
+
+        return await self._call(principal, work)
 
     def _run_ids(self, experiment_id: str, infos: list[TraceInfo]) -> dict[str, str]:
         """The run id of each MLflow run that the traces without a ``martian.run_id`` tag name in
@@ -891,11 +943,21 @@ class MlflowStore:
 
         await self._call(principal, work)
 
-    def _hard_delete(self, experiment_id: str, mlflow_ids: list[str]) -> None:
-        """Delete these traces of the experiment with MLflow's own delete, which removes each one's
-        row and, with it, its tags, metadata, spans and assessments, and its review queue items."""
-        for start in range(0, len(mlflow_ids), _DELETE_CHUNK):
-            self._store.delete_traces(experiment_id, trace_ids=mlflow_ids[start : start + _DELETE_CHUNK])
+    def _hard_delete(self, experiment_id: str, infos: list[TraceInfo]) -> None:
+        """Remove attachments before deleting tracking rows, leaving failed cleanup retryable."""
+        for start in range(0, len(infos), _DELETE_CHUNK):
+            batch = infos[start : start + _DELETE_CHUNK]
+            for info in batch:
+                directory = self._local_trace_artifacts(info)
+                if directory is None:
+                    continue
+                with suppress(FileNotFoundError):
+                    if os.name == "posix":
+                        with self._artifact_directory(directory) as parent:
+                            shutil.rmtree("attachments", dir_fd=parent)
+                    else:
+                        shutil.rmtree(directory / "attachments")
+            self._store.delete_traces(experiment_id, trace_ids=[info.trace_id for info in batch])
 
     async def delete_traces(self, principal: Principal, project_id: str, trace_ids: list[str]) -> list[str]:
         check_trace_deletion(trace_ids=trace_ids)
@@ -904,15 +966,15 @@ class MlflowStore:
         def work() -> list[str]:
             experiment_id = self._experiment(project_id).experiment_id
             mlflow_ids = sorted({_mlflow_trace_id(trace_id) for trace_id in wanted})
-            held: set[str] = set()
+            held: dict[str, TraceInfo] = {}
             for start in range(0, len(mlflow_ids), _DELETE_CHUNK):
                 chunk = mlflow_ids[start : start + _DELETE_CHUNK]
                 listed = ", ".join(f"'{mlflow_id}'" for mlflow_id in chunk)
                 infos, _ = self._store.search_traces(
                     locations=[experiment_id], filter_string=f"trace.request_id IN ({listed})", max_results=len(chunk)
                 )
-                held.update(info.trace_id for info in infos)
-            self._hard_delete(experiment_id, sorted(held))
+                held.update((info.trace_id, info) for info in infos)
+            self._hard_delete(experiment_id, list(held.values()))
             return [trace_id for trace_id in wanted if _mlflow_trace_id(trace_id) in held]
 
         return await self._call(principal, work)
@@ -930,7 +992,7 @@ class MlflowStore:
                 max_results=limit,
                 order_by=["timestamp_ms ASC"],
             )
-            self._hard_delete(experiment_id, [info.trace_id for info in infos])
+            self._hard_delete(experiment_id, infos)
             return [(info.tags or {}).get("martian.trace_id", info.trace_id) for info in infos]
 
         return await self._call(principal, work)
@@ -1300,48 +1362,51 @@ class MlflowStore:
         finally:
             os.close(fd)
 
-    async def put_artifact(self, principal: Principal, project_id: str, run_id: str, name: str, data: bytes) -> None:
-        def work() -> None:
-            path = self._artifact_path(project_id, run_id, name, writable=True)
-            if os.name == "posix":
-                with self._artifact_directory(path.parent, create=True) as parent:
-                    temporary_name = f".martian-{uuid.uuid4().hex}.partial"
-                    fd = os.open(temporary_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
-                    try:
-                        with os.fdopen(fd, "wb") as handle:
-                            handle.write(data)
-                        os.replace(temporary_name, path.name, src_dir_fd=parent, dst_dir_fd=parent)
-                    finally:
-                        with suppress(FileNotFoundError):
-                            os.unlink(temporary_name, dir_fd=parent)
-                return
-            path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = None
-            try:
-                with NamedTemporaryFile(dir=path.parent, delete=False) as handle:
-                    temporary = Path(handle.name)
-                    handle.write(data)
-                temporary.replace(path)
-            finally:
-                if temporary is not None:
-                    temporary.unlink(missing_ok=True)
+    def _write_artifact(self, path: Path, data: bytes) -> None:
+        if os.name == "posix":
+            with self._artifact_directory(path.parent, create=True) as parent:
+                temporary_name = f".martian-{uuid.uuid4().hex}.partial"
+                fd = os.open(temporary_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
+                try:
+                    with os.fdopen(fd, "wb") as handle:
+                        handle.write(data)
+                    os.replace(temporary_name, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+                finally:
+                    with suppress(FileNotFoundError):
+                        os.unlink(temporary_name, dir_fd=parent)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = None
+        try:
+            with NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+                temporary = Path(handle.name)
+                handle.write(data)
+            temporary.replace(path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
 
-        await self._call(principal, work)
+    async def put_artifact(self, principal: Principal, project_id: str, run_id: str, name: str, data: bytes) -> None:
+        await self._call(
+            principal, lambda: self._write_artifact(self._artifact_path(project_id, run_id, name, writable=True), data)
+        )
+
+    def _read_artifact(self, path: Path, limit: int = -1) -> bytes | None:
+        try:
+            if os.name == "posix":
+                with self._artifact_directory(path.parent) as parent:
+                    fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                    with os.fdopen(fd, "rb") as handle:
+                        return handle.read(limit) if stat.S_ISREG(os.fstat(fd).st_mode) else None
+            if path.is_file() and path.resolve() == path:
+                with path.open("rb") as handle:
+                    return handle.read(limit)
+        except FileNotFoundError:
+            pass
+        return None
 
     async def get_artifact(self, principal: Principal, project_id: str, run_id: str, name: str) -> bytes | None:
-        def work() -> bytes | None:
-            path = self._artifact_path(project_id, run_id, name)
-            if os.name == "posix":
-                try:
-                    with self._artifact_directory(path.parent) as parent:
-                        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
-                        with os.fdopen(fd, "rb") as handle:
-                            return handle.read() if stat.S_ISREG(os.fstat(fd).st_mode) else None
-                except FileNotFoundError:
-                    return None
-            return path.read_bytes() if path.is_file() else None
-
-        return await self._call(principal, work)
+        return await self._call(principal, lambda: self._read_artifact(self._artifact_path(project_id, run_id, name)))
 
     async def list_artifacts(self, principal: Principal, project_id: str, run_id: str) -> list[str]:
         def work() -> list[str]:

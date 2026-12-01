@@ -52,6 +52,7 @@ from mlflow.store.tracking.dbmodels.models import SqlRun, SqlTraceInfo
 from mlflow.store.tracking.sqlalchemy_store import SqlAlchemyStore
 from mlflow.store.tracking.sqlalchemy_workspace_store import WorkspaceAwareSqlAlchemyStore
 from mlflow.store.workspace.sqlalchemy_store import SqlAlchemyStore as WorkspaceSqlAlchemyStore
+from mlflow.tracing.attachments import Attachment
 from mlflow.tracing.constant import AssessmentMetadataKey, SpansLocation, TraceTagKey
 from mlflow.tracing.utils.artifact_utils import (
     TRACE_DATA_FILE_NAME,
@@ -60,6 +61,7 @@ from mlflow.tracing.utils.artifact_utils import (
 )
 from mlflow.tracking import fluent as _fluent
 from mlflow.utils.file_utils import get_local_path_or_none
+from mlflow.utils.mlflow_tags import MLFLOW_ARTIFACT_LOCATION
 from mlflow.utils.providers import _fetch_remote_provider as _configured_model_prices
 from mlflow.utils.search_utils import SearchTraceUtils
 from mlflow.utils.workspace_context import ServerWorkspaceContext, get_request_workspace
@@ -97,6 +99,7 @@ PRIVATE_DEPENDENCIES: tuple[tuple[str, str], ...] = (
     ("mlflow.store.db.utils", "_all_tables_exist"),
     ("mlflow.store.db.utils", "_get_alembic_config"),
     ("mlflow.store.db.utils", "_get_latest_schema_revision"),
+    ("mlflow.tracing.attachments", "Attachment.parse_ref"),
     ("mlflow.tracing.constant", "AssessmentMetadataKey"),
     ("mlflow.tracing.constant", "TraceTagKey.SPANS_LOCATION"),
     ("mlflow.tracing.constant", "SpansLocation.TRACKING_STORE"),
@@ -110,6 +113,7 @@ PRIVATE_DEPENDENCIES: tuple[tuple[str, str], ...] = (
     ("mlflow.tracing.utils.artifact_utils", "get_artifact_uri_for_trace"),
     ("mlflow.tracking.fluent", "_active_experiment_id"),
     ("mlflow.utils.file_utils", "get_local_path_or_none"),
+    ("mlflow.utils.mlflow_tags", "MLFLOW_ARTIFACT_LOCATION"),
     ("mlflow.utils.providers", "_fetch_remote_provider"),
     ("mlflow.utils.workspace_context", "get_request_workspace"),
     ("mlflow.utils.workspace_context", "ServerWorkspaceContext"),
@@ -385,6 +389,7 @@ def add_spans(trace: dict[str, Any], span: Any) -> None:
 
 
 __all__ = [
+    "MLFLOW_ARTIFACT_LOCATION",
     "MLFLOW_GATEWAY_CALLER_HEADER",
     "MLFLOW_PYTEST_PLUGIN",
     "PRIVATE_DEPENDENCIES",
@@ -394,6 +399,7 @@ __all__ = [
     "TYPE_ONLY",
     "WORKSPACE_HEADER_NAME",
     "AssessmentMetadataKey",
+    "Attachment",
     "ChatCompletionError",
     "EvaluationResult",
     "GatewayAdapter",
