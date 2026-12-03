@@ -986,6 +986,90 @@ def _validate_version_2(config_path: Path) -> None:
     )
 
 
+@app.command("trace-evidence")
+def trace_evidence_command(
+    run_id: Annotated[str, typer.Argument(help="A finished run ID in the local store.")],
+    attempt_id: Annotated[str, typer.Argument(help="The attempt to inspect.")],
+    tool: Annotated[str, typer.Option("--tool", help="The recorded name of the tool to look for.")],
+    project_id: Annotated[str, typer.Option("--project-id", help="The local run's project.")] = "default",
+    data_dir: Annotated[
+        Path | None, typer.Option("--data-dir", file_okay=False, help="Local Evals data folder.")
+    ] = None,
+    retry_root: Annotated[
+        bool, typer.Option("--retry-root", help="Publish this attempt's pending root through the local OTLP receiver.")
+    ] = False,
+) -> None:
+    """Look for an executed tool call in a finished attempt's local OTLP trace."""
+    _require_evals_core("Reading trace evidence")
+    from martian.evals.local import data_folder
+    from martian.evals.model import Trace
+    from martian.evals.server.principal import SINGLE_USER
+    from martian.evals.store import StoreError
+    from martian.evals.store.mlflow_local import MlflowStore
+    from martian.redteam.model import Attempt
+    from martian.redteam.store import RedteamStore
+    from martian.redteam.targets.trace_context import export_trace_roots, pending_trace_root
+    from martian.redteam.targets.traces import tool_span_ids
+
+    if not tool.strip():
+        _stop("Give the name of a tool to look for.")
+    home = data_folder(data_dir)
+    if not (home / "martian.db").is_file():
+        _stop("No Red Team run store in the local data folder.")
+
+    async def read() -> tuple[Attempt, Trace | None]:
+        keeper = RedteamStore.local(home)
+        try:
+            run = await keeper.get(project_id, run_id)
+        finally:
+            keeper.close()
+        if run is None:
+            _stop("Red Team run not found in this project.")
+        if run.state in ("queued", "running"):
+            _stop("Trace verification requires a finished Red Team run.")
+        attempt = next((item for item in run.attempts if item.id == attempt_id), None)
+        if attempt is None:
+            _stop("Attempt not found in this run.")
+        root = pending_trace_root(run.provenance, attempt.trace_id) if retry_root else None
+        if retry_root:
+            if root is None:
+                _stop("No pending trace root was saved for this attempt.")
+            if not await export_trace_roots([root], run.project_id):
+                _stop("The local OTLP receiver did not accept the saved trace root.")
+        database = home / "mlflow.db"
+        trace = None
+        if attempt.trace_id is not None and database.is_file():
+            store = MlflowStore(f"sqlite:///{database}", home / "artifacts")
+            try:
+                trace = await store.get_trace(SINGLE_USER, run.project_id, attempt.trace_id)
+            except StoreError as error:
+                if error.kind != "not_found":
+                    raise
+        if root is not None and (trace is None or all(span.id != root.span_id for span in trace.spans)):
+            _stop("The saved root was not found in this data folder. Check the local OTLP receiver configuration.")
+        return attempt, trace
+
+    try:
+        attempt, trace = asyncio.run(read())
+    except StoreError as error:
+        _stop(f"Could not read trace evidence. {safe_text(error.detail)}")
+    spans = tool_span_ids(trace, tool) if trace is not None else []
+    typer.echo(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "attempt_id": attempt_id,
+                "tool": tool,
+                "status": "observed" if spans else "unknown",
+                "trace_id": attempt.trace_id,
+                "trace_received": trace is not None,
+                "span_ids": spans,
+            },
+            indent=2,
+        )
+    )
+
+
 @app.command("rejudge")
 def rejudge_command(
     config_path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],

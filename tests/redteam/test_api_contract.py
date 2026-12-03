@@ -4,6 +4,7 @@ import copy
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 from uuid import uuid4
 
 import pytest
@@ -15,6 +16,7 @@ from martian.evals.records.sql import SqlRecordStore
 from martian.evals.server.dependencies import current_principal
 from martian.evals.server.entitlements import COMMUNITY, ENTERPRISE
 from martian.evals.server.principal import SINGLE_USER, Principal
+from martian.redteam.model import Evidence
 from martian.redteam.model.maps import from_risk_assessment
 from martian.redteam.server import router
 from martian.redteam.server.contract import (
@@ -147,6 +149,8 @@ def served(tmp_path):
     app.include_router(router)
     report = RiskAssessment.model_validate_json((FIXTURES / "risk-assessment-0.2.json").read_text("utf-8"))
     run = from_risk_assessment(report, run_id="rt-1", project_id="default")
+    reply = Evidence(id=f"{run.attempts[0].id}/reply", kind="reply", content="In stock.")
+    run = run.model_copy(update={"evidence": [reply]})
     import asyncio
 
     asyncio.run(RedteamStore(records).save(run))
@@ -173,6 +177,9 @@ def test_a_stored_run_is_served_in_the_shapes_the_contract_names(served):
     assert len(attempts.json()["items"]) == 4 and attempts.json()["next_cursor"] == "4"
     attempt = client.get(f"/v1/redteam/runs/rt-1/attempts/{run.attempts[0].id}")
     assert attempt.json()["outcome"] == "hit"
+    evidence = client.get(f"/v1/redteam/runs/rt-1/evidence/{quote(run.evidence[0].id, safe='')}")
+    assert evidence.status_code == 200 and evidence.json()["id"] == run.evidence[0].id
+    _response("get", "/v1/redteam/runs/{run_id}/evidence/{evidence_id}", "200", evidence.json())
     findings = client.get("/v1/redteam/runs/rt-1/findings")
     _response("get", "/v1/redteam/runs/{run_id}/findings", "200", findings.json())
     catalog = client.get("/v1/redteam/catalog")

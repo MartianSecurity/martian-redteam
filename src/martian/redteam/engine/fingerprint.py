@@ -44,7 +44,8 @@ def attempt_fingerprint(
         "engine": engine_version,
         "probe": probe.model_dump(mode="json", exclude={"metadata", "planned_attempts", "gated"}),
         "number": number,
-        "target": run_file.target.model_dump(mode="json"),
+        # The trace link is observational. Keep completed attempts reusable when it is enabled.
+        "target": run_file.target.model_dump(mode="json", exclude={"trace_evidence"}),
         "service": {key: value for key, value in service.items() if key not in _REVISIONS},
     }
     if attacker is not None:

@@ -45,6 +45,7 @@ from martian.evals.server.dependencies import PrincipalDep
 from martian.evals.store import REQUEST_PREVIEW_TRUNCATED, RESPONSE_PREVIEW_TRUNCATED, MemoryStore, StoreError
 from martian.evals.store.mlflow_local import TRACE_SPAN_KEY, MlflowStore
 from martian.evals.trace_conventions import MAPPING_KEY, MAPPING_VERSION
+from martian.redteam.targets.trace_context import attempt_trace, export_trace_roots, traceparent
 from tests.evals.trace_samples import MODEL, QUESTION, STYLES, UNKNOWN, sample_spans
 
 PROTOBUF = {"content-type": "application/x-protobuf"}
@@ -161,6 +162,30 @@ def search(client: TestClient | httpx.Client, headers: dict[str, str] | None = N
     assert response.status_code == 200, response.text
     items: list[Any] = response.json()["items"]
     return items
+
+
+def test_attempt_root_makes_remote_tool_spans_readable_in_the_trace_view(tmp_path, ui, monkeypatch):
+    with serving(create_local_app(tmp_path / "home", ui)) as url:
+        monkeypatch.setenv("MARTIAN_REDTEAM_OTLP_TRACES_ENDPOINT", url + "/v1/traces")
+        with attempt_trace(True) as trace, httpx.Client(base_url=url, trust_env=False, timeout=5) as client:
+            assert trace is not None
+            header = traceparent()
+            assert header is not None
+            _, trace_id, parent, _ = header.split("-")
+            child = json_span(TOOL, parent=parent, traceId=trace_id, name="Lookup inventory")
+            posted = client.post("/v1/traces", content=json_body(child), headers=JSON)
+            assert posted.status_code == 200 and posted.json() == {}
+            detail = f"/v1/evals/traces/{trace.store_id}"
+            assert client.get(detail).status_code == 409
+            root = trace.root_span(failed=False)
+            assert root is not None
+            assert asyncio.run(export_trace_roots([root], "default"))
+            linked = client.get(detail)
+            assert linked.status_code == 200
+            assert [(span["id"], span["parent_id"]) for span in linked.json()["spans"]] == [
+                (parent, None),
+                (TOOL, parent),
+            ]
 
 
 def test_an_application_exporting_with_the_opentelemetry_sdk_shows_in_traces(tmp_path, ui):

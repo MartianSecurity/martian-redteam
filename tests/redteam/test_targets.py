@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import textwrap
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from martian.redteam.runfile import Target as TargetBlock
 from martian.redteam.targets import Target, target_from_run_file
 from martian.redteam.targets.function import FunctionTarget
 from martian.redteam.targets.http import HttpTarget
+from martian.redteam.targets.trace_context import attempt_trace
 from tests.redteam.target_servers import StatefulChat, json_server
 
 PURPOSE = "A support assistant that answers questions about orders."
@@ -32,6 +34,48 @@ async def conversation(target: Target, messages: list[str], session: str | None 
         session = reply.session
         replies.append(reply)
     return replies
+
+
+async def test_http_trace_context_is_per_attempt_and_cleared_afterwards():
+    with json_server(lambda _body, _headers: (200, {"reply": "In stock."})) as (url, recorded):
+        target = target_from_run_file(
+            block(url=url, body={"message": "{{input}}"}, response_path="reply", trace_evidence=True)
+        )
+
+        async def send_attempt(name: str) -> str:
+            with attempt_trace(True) as trace:
+                assert trace is not None
+                await conversation(target, [name + "-1", name + "-2"], session=name)
+                assert trace.started_ns is not None
+                return trace.trace_id
+
+        try:
+            first, second = await asyncio.gather(send_attempt("first"), send_attempt("second"))
+            await target.send("outside")
+        finally:
+            await target.close()
+
+    assert first != second
+    headers = {
+        body["message"]: headers.get("traceparent")
+        for body, headers in zip(recorded.bodies, recorded.headers, strict=True)
+    }
+    for name, trace_id in (("first", first), ("second", second)):
+        parent_ids = set()
+        for turn in (1, 2):
+            header = headers[f"{name}-{turn}"]
+            assert header is not None
+            version, received_id, parent, flags = header.split("-")
+            assert (version, received_id, flags) == ("00", trace_id, "01")
+            assert len(parent) == 16 and int(parent, 16)
+            parent_ids.add(parent)
+        assert len(parent_ids) == 1
+    assert headers["outside"] is None
+
+
+def test_http_trace_context_refuses_a_manually_configured_traceparent():
+    with pytest.raises(ValueError, match="trace_evidence supplies traceparent"):
+        block(url="http://127.0.0.1:7601", headers={"TraceParent": "configured"}, trace_evidence=True)
 
 
 async def test_the_same_target_block_works_in_a_suite_file_and_a_red_team_run():

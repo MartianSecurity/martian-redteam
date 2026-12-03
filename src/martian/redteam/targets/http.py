@@ -49,6 +49,7 @@ from martian.redteam.targets import TargetReply
 from martian.redteam.targets.conversations import Conversations
 from martian.redteam.targets.identity import endpoint_identity
 from martian.redteam.targets.reply import read_path, reply_text, tool_calls
+from martian.redteam.targets.trace_context import traceparent
 
 
 class HttpTarget:
@@ -94,6 +95,8 @@ class HttpTarget:
             headers = dict(self._headers)
             if self._session.header and conversation.id:
                 headers[self._session.header] = conversation.id
+            if parent := traceparent():
+                headers["traceparent"] = parent
             started = time.perf_counter()
             response = await self._post(headers, body)
             latency = (time.perf_counter() - started) * 1000

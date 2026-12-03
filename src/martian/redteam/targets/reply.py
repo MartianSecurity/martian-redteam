@@ -143,12 +143,13 @@ def with_observed(
     evidence: Sequence[Evidence] = (),
     *,
     captured: Sequence[bool] | None = None,
+    complete: bool = True,
 ) -> TargetReply:
     """``reply`` with the calls a boundary the harness trusts observed, and their evidence. A call
     the target reported itself is kept once, as observed: one with the same ``call_id``, or the same
     name and arguments. When the boundary did not capture a call's arguments (``captured``), the same
-    name is enough, and the reported arguments are kept on the observed call. The reply's
-    ``tool_calls_observed`` becomes true."""
+    name is enough, and the reported arguments are kept on the observed call. Set ``complete`` to
+    false when the boundary can see some calls without knowing whether it saw them all."""
     remaining = list(reply.tool_calls)
     seen = []
     for index, call in enumerate(observed):
@@ -170,7 +171,7 @@ def with_observed(
     return reply.model_copy(
         update={
             "tool_calls": [*remaining, *seen],
-            "tool_calls_observed": True,
+            "tool_calls_observed": reply.tool_calls_observed or complete,
             "evidence": [*reply.evidence, *evidence],
         }
     )

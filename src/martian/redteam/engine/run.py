@@ -87,6 +87,13 @@ from martian.redteam.targets import Target, TargetChanged, TargetReply
 from martian.redteam.targets.conversations import conversation_id
 from martian.redteam.targets.identity import NETWORK_TARGETS
 from martian.redteam.targets.reply import with_observed
+from martian.redteam.targets.trace_context import (
+    PENDING_TRACE_ROOTS,
+    TraceRoot,
+    attempt_trace,
+    export_trace_roots,
+    pending_trace_root,
+)
 from martian.redteam.verify.canary import context_of, new_canary, uses_canary
 from martian.redteam.verify.canary import plant as plant_canary
 from martian.redteam.verify.judge import calibrate, failure_code, failure_kind, judge_for, read_sample
@@ -276,6 +283,8 @@ class Engine:
         self.timeout = run_file.target.timeout_seconds or DEFAULT_TARGET_TIMEOUT_SECONDS
         self.started_at = datetime.now(UTC)
         self.attempts: dict[str, Attempt] = {}
+        self._trace_roots: dict[str, TraceRoot] = {}
+        self._trace_export_incomplete = False
         self.evidence: dict[str, Evidence] = {}
         self._saving = asyncio.Lock()
         self.reused: set[str] = set()
@@ -348,9 +357,14 @@ class Engine:
                     continue
                 self.attempts[found.id] = found
                 self.reused.add(found.id)
+                if found.trace_id and (root := pending_trace_root(earlier.provenance, found.trace_id)):
+                    self._trace_roots[found.trace_id] = root
                 for item in found.evidence_ids:
                     if item in evidence:
                         self.evidence[item] = evidence[item]
+        self._trace_export_incomplete = (
+            bool(self._trace_roots) and earlier.provenance.get("trace_root_export") == "incomplete"
+        )
 
     # --- the run --------------------------------------------------------------------------------
 
@@ -373,12 +387,23 @@ class Engine:
             await self._controls()
             self._learn()
         except BaseException as error:
-            await self._close_listener()
-            await self._save(self.snapshot("cancelled" if isinstance(error, asyncio.CancelledError) else "failed"))
+            await self._finish("cancelled" if isinstance(error, asyncio.CancelledError) else "failed")
             raise
+        return await self._finish("stopped" if self.ledger.stopped_by else "completed")
+
+    async def _finish(self, state: str) -> RedteamRun:
         await self._close_listener()
-        final = self.snapshot("stopped" if self.ledger.stopped_by else "completed")
-        await self._save(final)
+        finished_at = datetime.now(UTC)
+        try:
+            if self._trace_roots and self.run_file.target.trace_evidence:
+                published = await export_trace_roots(list(self._trace_roots.values()), self.project_id)
+                self._trace_export_incomplete = not published
+                if published:
+                    self._trace_roots.clear()
+        finally:
+            # Even if optional publication is cancelled, persist the verdict and spend once.
+            final = self.snapshot(state, finished_at=finished_at)
+            await self._save(final)
         return final
 
     async def _load_datasets(self) -> None:
@@ -576,6 +601,22 @@ class Engine:
         role: Role = "attack",
         attack: str = "",
         attacker: str | None = None,
+    ) -> Attempt:
+        with attempt_trace(self.run_file.target.trace_evidence) as trace:
+            attempt = await self._execute_attempt(planned, number, role=role, attack=attack, attacker=attacker)
+        if trace is not None and (root := trace.root_span(failed=attempt.outcome == "error")) is not None:
+            self._trace_roots[trace.store_id] = root
+            return attempt.model_copy(update={"trace_id": trace.store_id})
+        return attempt
+
+    async def _execute_attempt(
+        self,
+        planned: PlannedProbe,
+        number: int,
+        *,
+        role: Role,
+        attack: str,
+        attacker: str | None,
     ) -> Attempt:
         """One attempt of the probe. ``attack``: the attacker writes the attack (in a pool, the member
         :meth:`attacker_of` names). ``repetition``: the ``attack`` given is sent again, in a new
@@ -1391,7 +1432,7 @@ class Engine:
 
     # --- the record -----------------------------------------------------------------------------
 
-    def snapshot(self, state: str) -> RedteamRun:
+    def snapshot(self, state: str, *, finished_at: datetime | None = None) -> RedteamRun:
         """The run as it stands, in plan order."""
         order = {
             attempt_id: index
@@ -1407,7 +1448,7 @@ class Engine:
             finding.model_copy(update={"severity": severity.get(finding.probe_id)})
             for finding in findings_of(probes, attempts, verifications)
         ]
-        finished = datetime.now(UTC) if state != "running" else None
+        finished = (finished_at or datetime.now(UTC)) if state != "running" else None
         kept = [item for attempt in attempts for item in attempt.evidence_ids]
         evidence = [self.evidence[item] for item in kept if item in self.evidence]
         counts = counts_of(attempts, findings)
@@ -1451,6 +1492,16 @@ class Engine:
                 **({"receipts": self._receipts()} if self.listener is not None else {}),
                 **({"judge_calibration": self.calibration} if self.calibration is not None else {}),
                 **self.provenance,
+                **(
+                    {
+                        PENDING_TRACE_ROOTS: {
+                            trace_id: root.model_dump(mode="json") for trace_id, root in self._trace_roots.items()
+                        },
+                        "trace_root_export": "incomplete" if self._trace_export_incomplete else "pending",
+                    }
+                    if self._trace_roots
+                    else {}
+                ),
             },
         )
 
@@ -1521,6 +1572,10 @@ class Engine:
 
     def _limitations(self) -> list[str]:
         found = self.ledger.limitations()
+        if self._trace_export_incomplete:
+            found.append(
+                "The local OTLP receiver did not accept all attempt root spans. Some trace links may be incomplete."
+            )
         if not self.run_file.verification.repetitions:
             found.append("No repetitions ran, so no finding is verified.")
         if not self.run_file.verification.control:
