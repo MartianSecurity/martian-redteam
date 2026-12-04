@@ -153,6 +153,37 @@ An agent that already traces itself records its tool calls as tool spans. A tool
 
 The OpenTelemetry GenAI conventions make a tool call's arguments opt-in (`gen_ai.tool.call.arguments`). A span that names its tool and nothing else is name-only evidence: its evidence says `arguments_captured: false`. When the target also reported that call, the call is kept once, marked as executed, with the arguments the target reported. Every call from a trace has evidence of kind `tool_call` whose source is `trace:otel_genai`, `trace:openinference` or `trace:mlflow`, with its trace and span ids.
 
+### Review OTLP evidence after a local run
+
+Set `target.trace_evidence: true` in a local run file for an instrumented HTTP target. Start
+`martian ui` on the local data folder and configure the target's OTLP/HTTP exporter to send to
+`http://127.0.0.1:7600/v1/traces`, or to the port you chose. For a custom project, send its ID
+as `x-martian-project-id`. The target's instrumentation must continue the incoming W3C
+`traceparent` context. Remove any manually configured `traceparent` target header or session
+header when enabling this option. [Local OpenTelemetry setup](evals-core.md#over-opentelemetry)
+
+Each attempt gets its own trace ID, shared across its target requests. At the end of the run,
+the runner sends the attempt's root span to the same local receiver. When using a custom port,
+set `MARTIAN_REDTEAM_OTLP_TRACES_ENDPOINT` on the runner to the loopback URL ending in
+`/v1/traces`. The saved attempt's **Open the trace** link opens the trace in Evals.
+Late target spans can appear after the run ends. The run's result and spend are saved even when
+root export is interrupted. Pending roots are carried forward for attempts reused on resume.
+An unsuccessful export appears as `trace_root_export: incomplete` in the run's provenance.
+
+To check whether a named tool execution was recorded, give the saved run and attempt IDs.
+
+```bash
+martian redteam trace-evidence RUN_ID ATTEMPT_ID --tool lookup_inventory
+```
+
+Use `--project-id` for a custom project and `--data-dir` for the folder served by `martian ui`.
+The command reads the saved trace and reports `observed` with matching span IDs or `unknown`
+when execution is unconfirmed. An absent, delayed or partial trace leaves unobserved calls unknown.
+The command reads recorded evidence after the run and preserves the original verdict. Verify any
+claim about a persistent state change against the system that owns that state.
+If a root export was interrupted or the receiver was unavailable, start the receiver and rerun the
+command with `--retry-root`. It publishes the saved root for that attempt using the same span ID.
+
 ## Worked examples
 
 `examples/redteam/` holds one agent per framework, each a red team target with its tools bound through the recording proxy. Each uses a stub model that falls for the attack, so it runs with no key and reaches no other machine:

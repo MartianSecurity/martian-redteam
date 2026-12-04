@@ -125,6 +125,8 @@ class Target(_Model):
     """An HTTP target's conversation id in a header, or issued by the server."""
     tool_calls_path: str | None = Field(default=None, min_length=1)
     """Where an HTTP target's JSON answer lists the tool calls it made or asked for."""
+    trace_evidence: bool = False
+    """Link the target's OTLP spans to the attempt for local post-run review."""
     mcp: McpTarget | None = None
     memory: TargetMemory | None = None
     """The target keeps a memory across conversations. Without it, memory poisoning probes are
@@ -144,6 +146,14 @@ class Target(_Model):
             raise ValueError("session applies to a url target")
         if self.tool_calls_path is not None and self.url is None:
             raise ValueError("tool_calls_path applies to a url target; an mcp target has its own")
+        if self.trace_evidence:
+            if self.url is None:
+                raise ValueError("trace_evidence applies to an HTTP url target")
+            headers = {name.lower() for name in self.headers or {}}
+            if self.session and self.session.header:
+                headers.add(self.session.header.lower())
+            if "traceparent" in headers:
+                raise ValueError("trace_evidence supplies traceparent. Remove it from headers or session.header.")
         if self.mcp is not None:
             if other := sorted(set(suite_fields) - {"timeout_seconds"}):
                 raise ValueError(f"an mcp target takes none of {', '.join(other)}")
@@ -775,6 +785,8 @@ class RunFile(_Model):
     def _consistent(self) -> RunFile:
         if not self.vulnerabilities and not self.frameworks:
             raise ValueError("list vulnerabilities, or select them with frameworks")
+        if self.environment is not None and self.target.trace_evidence:
+            raise ValueError("trace_evidence applies to a local HTTP target without an environment")
         from martian.redteam.methods.registry import MethodError, resolve
 
         for index, attack in enumerate(self.attacks):

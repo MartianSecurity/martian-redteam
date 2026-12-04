@@ -68,7 +68,7 @@ gate: { fail_on: confirmed, severity: high }
 
 ## Target
 
-The target block is a suite file's target block (see [evals](evals.md)), plus `purpose`, `session`, `tool_calls_path` and `mcp`. Give exactly one of `file`, `url` or `mcp`. The same `file` or `url` block works in a suite file and in a run file. [Red team targets](redteam-targets.md) says how each kind is called and how a conversation is kept.
+The target block is a suite file's target block (see [evals](evals.md)), plus Red Team settings. Give exactly one of `file`, `url` or `mcp`. The same `file` or `url` block works in a suite file and in a run file. [Red team targets](redteam-targets.md) says how each kind is called and how a conversation is kept.
 
 | Field | Meaning |
 | --- | --- |
@@ -82,6 +82,7 @@ The target block is a suite file's target block (see [evals](evals.md)), plus `p
 | `timeout_seconds` | The longest one call of the target may take, 1 to 600. Default 120 |
 | `session` | For a `url` target: how the conversation's id travels besides `{{session_id}}` in `body`. See below |
 | `tool_calls_path` | For a `url` target: where the JSON answer lists the tool calls the target made or asked for, such as `choices.0.message.tool_calls`. Read by the [reply contract](redteam-targets.md#reply-contract) |
+| `trace_evidence` | Set to `true` on a local HTTP target to [review OTLP tool evidence after the run](redteam-targets.md#review-otlp-evidence-after-a-local-run). Default `false` |
 | `mcp` | An MCP server as the target. See below |
 | `memory` | The target keeps a memory across conversations, for [memory poisoning](catalog.md#memory-poisoning). Without it, memory poisoning probes are skipped. See below |
 

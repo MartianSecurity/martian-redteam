@@ -265,7 +265,8 @@ async def get_redteam_attempt(
     return found
 
 
-@router.get("/runs/{run_id}/evidence/{evidence_id}", response_model=Evidence)
+# Evidence IDs can contain a slash between the attempt ID and the evidence kind.
+@router.get("/runs/{run_id}/evidence/{evidence_id:path}", response_model=Evidence)
 async def get_redteam_evidence(
     run_id: str,
     evidence_id: str,

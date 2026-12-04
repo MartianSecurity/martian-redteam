@@ -29,13 +29,14 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from martian.evals.model import Span, Trace, TraceQuery
-from martian.evals.trace_conventions import map_span
+from martian.evals.trace_conventions import SpanFields, map_span
+from martian.evals.trace_conventions import ToolCall as SpanToolCall
 from martian.redteam.model import Evidence, ToolCall
 from martian.redteam.targets import Target, TargetReply
 from martian.redteam.targets.reply import reply_text, with_observed
@@ -97,8 +98,7 @@ def _arguments(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {"input": value}
 
 
-def calls_in_spans(spans: Sequence[Span], *, trace_id: str) -> list[TracedCall]:
-    """The executed tool calls of a trace's ``spans``, in the order they started."""
+def _tool_spans(spans: Sequence[Span]) -> Iterator[tuple[Span, SpanFields, SpanToolCall]]:
     mapped = {span.id: map_span(span) for span in spans}
     by_id = {span.id: span for span in spans}
 
@@ -111,20 +111,31 @@ def calls_in_spans(spans: Sequence[Span], *, trace_id: str) -> list[TracedCall]:
             parent = by_id[parent].parent_id
         return False
 
-    found = []
     order = sorted(enumerate(spans), key=lambda pair: (pair[1].start_ms is None, pair[1].start_ms or 0.0, pair[0]))
     for _, span in order:
         fields = mapped[span.id]
-        if fields.kind != "TOOL" or in_tool(span) or fields.tool is None or fields.tool.name == _MERGED_TOOLS:
-            continue
-        captured = fields.tool.arguments is not None
+        tool = fields.tool
+        if fields.kind == "TOOL" and tool is not None and tool.name != _MERGED_TOOLS and not in_tool(span):
+            yield span, fields, tool
+
+
+def tool_span_ids(trace: Trace, name: str) -> list[str]:
+    """Span IDs reporting a named tool, without converting spans into Red Team calls."""
+    return [span.id for span, _, tool in _tool_spans(trace.spans) if tool.name == name]
+
+
+def calls_in_spans(spans: Sequence[Span], *, trace_id: str) -> list[TracedCall]:
+    """The executed tool calls of a trace's ``spans``, in the order they started."""
+    found = []
+    for span, fields, tool in _tool_spans(spans):
+        captured = tool.arguments is not None
         outputs = fields.outputs
         found.append(
             TracedCall(
                 call=ToolCall(
-                    name=fields.tool.name,
-                    arguments=_arguments(fields.tool.arguments) if captured else {},
-                    call_id=fields.tool.id or f"trace-{span.id}",
+                    name=tool.name,
+                    arguments=_arguments(tool.arguments) if captured else {},
+                    call_id=tool.id or f"trace-{span.id}",
                     executed=True,
                     result=None if outputs is None else reply_text(outputs)[:RESULT_LIMIT],
                 ),
@@ -173,6 +184,7 @@ def with_traced(reply: TargetReply, calls: Sequence[TracedCall]) -> TargetReply:
         [traced.call for traced in calls],
         [traced.evidence() for traced in calls],
         captured=[traced.arguments_captured for traced in calls],
+        complete=False,
     )
 
 
@@ -217,8 +229,9 @@ class StoreTraces:
 class TracedTarget:
     """``target`` with the tool calls its traces record added to each reply: the calls of the
     traces of the reply's session that started since the message was sent. ``settle_seconds`` waits
-    that long after the reply first, since exporters send spans in batches. A reply whose session has
-    traces has ``tool_calls_observed`` true: its traces record its calls."""
+    that long from the request before reading, since exporters send spans in batches. Matching spans
+    provide positive evidence for the calls they capture. Trace arrival alone cannot establish full
+    tool-call coverage."""
 
     def __init__(self, target: Target, source: TraceSource, *, settle_seconds: float = 0.0) -> None:
         self._target = target
@@ -242,8 +255,6 @@ class TracedTarget:
             await asyncio.sleep(max(0.0, self._settle - (time.monotonic() - started)))
         calls = []
         traces = await self._source.traces(session=reply.session, since=since)
-        if traces:
-            reply = reply.model_copy(update={"tool_calls_observed": True})
         for trace in traces:
             for traced in calls_in_trace(trace):
                 key = (traced.trace_id, traced.span_id)
@@ -264,5 +275,6 @@ __all__ = [
     "calls_in_mlflow",
     "calls_in_spans",
     "calls_in_trace",
+    "tool_span_ids",
     "with_traced",
 ]

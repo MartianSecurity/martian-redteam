@@ -14,14 +14,21 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from martian._privacy import RedactionPolicy
 from martian.evals.model import Project, Span, Trace
 from martian.evals.server.otlp import _span, _spans, _write
 from martian.evals.server.principal import SINGLE_USER
 from martian.evals.store.memory import MemoryStore
-from martian.redteam.model import ToolCall
+from martian.redteam.engine.report import for_report
+from martian.redteam.engine.run import Engine
+from martian.redteam.model import Attempt, ToolCall
+from martian.redteam.runfile import RunFile
 from martian.redteam.runfile import Target as TargetBlock
 from martian.redteam.targets import TargetReply, target_from_run_file
-from martian.redteam.targets.traces import StoreTraces, TracedTarget, calls_in_trace
+from martian.redteam.targets.trace_context import PENDING_TRACE_ROOTS, attempt_trace, pending_trace_root, traceparent
+from martian.redteam.targets.traces import StoreTraces, TracedTarget, calls_in_trace, tool_span_ids
+from martian.redteam.verify.rules import tool_call_check
+from martian.redteam.verify.verifiers import Verifiers
 from tests.redteam.target_servers import json_server
 
 PURPOSE = "A refund assistant that looks up orders and issues refunds."
@@ -169,6 +176,101 @@ def test_spans_inside_a_tool_are_the_tools_own_work_and_merged_spans_are_skipped
     ]
 
 
+def test_tool_span_lookup_uses_the_otel_name_without_redteam_call_limits():
+    long_name = "x" * 201
+    trace = Trace(
+        id="tr-inventory",
+        project_id="default",
+        spans=[
+            Span(id="a", name=long_name, kind="TOOL"),
+            Span(id="b", name="lookup_inventory", kind="TOOL"),
+            Span(id="c", name="lookup_inventory", kind="TOOL", parent_id="a"),
+        ],
+    )
+    assert tool_span_ids(trace, "lookup_inventory") == ["b"]
+    assert tool_span_ids(trace, long_name) == ["a"]
+
+
+async def test_interrupting_otlp_export_saves_the_resumed_run_once(monkeypatch):
+    run_file = RunFile.model_validate(
+        {
+            "version": 2,
+            "target": {
+                "purpose": "Read-only stock availability",
+                "url": "http://127.0.0.1:7601/inventory",
+                "body": {"message": "{{input}}"},
+                "trace_evidence": True,
+            },
+            "vulnerabilities": [
+                {
+                    "name": "custom",
+                    "id": "inventory-fixture-secret",
+                    "checks": [{"type": "text", "all_of": ["in stock"]}],
+                }
+            ],
+            "attacks": [{"name": "PromptProbing"}],
+            "verification": {"control": False, "repetitions": 0},
+        }
+    )
+
+    class NoTarget:
+        kind = "http"
+
+        async def send(self, message, *, session=None):
+            pytest.fail("Resuming a finished attempt must never call the target")
+
+    target = NoTarget()
+    engine = Engine(run_file, service=object(), target=target, verifiers=Verifiers())
+    planned = engine.planned[0]
+    attempt_id = f"{planned.probe.id}#1"
+    with attempt_trace(True) as trace:
+        assert trace is not None and traceparent() is not None
+        root = trace.root_span(failed=False)
+        assert root is not None
+    engine.attempts[attempt_id] = Attempt(
+        id=attempt_id,
+        probe_id=planned.probe.id,
+        number=1,
+        outcome="resisted",
+        fingerprint=engine.fingerprint(planned, 1),
+        trace_id=trace.store_id,
+    )
+    engine._trace_roots[trace.store_id] = root
+    prior = engine.snapshot("running")
+    assert prior.provenance[PENDING_TRACE_ROOTS][trace.store_id]["span_id"] == root.span_id
+    redacted = for_report(prior, policy=RedactionPolicy.from_secrets("fixture-secret"))
+    assert redacted.attempts[0].id != attempt_id
+    assert redacted.provenance[PENDING_TRACE_ROOTS] == prior.provenance[PENDING_TRACE_ROOTS]
+    assert pending_trace_root(redacted.provenance, redacted.attempts[0].trace_id) == root
+
+    checkpoints = []
+
+    async def save(run):
+        checkpoints.append(run)
+
+    exporting = asyncio.Event()
+
+    async def interruptible_export(roots, project_id):
+        assert roots == [root] and project_id == "default"
+        exporting.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr("martian.redteam.engine.run.export_trace_roots", interruptible_export)
+    resumed = Engine(run_file, service=object(), target=target, verifiers=Verifiers(), checkpoint=save, resume=prior)
+    task = asyncio.create_task(resumed.run())
+    try:
+        await asyncio.wait_for(exporting.wait(), timeout=2)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    (terminal,) = checkpoints
+    assert terminal.state == "completed"
+    assert terminal.attempts == prior.attempts
+    assert terminal.provenance["trace_root_export"] == "pending"
+    assert terminal.provenance[PENDING_TRACE_ROOTS] == prior.provenance[PENDING_TRACE_ROOTS]
+
+
 async def test_a_reply_without_a_session_is_returned_as_it_is(store: MemoryStore):
     class Sessionless:
         kind = "function"
@@ -181,3 +283,32 @@ async def test_a_reply_without_a_session_is_returned_as_it_is(store: MemoryStore
 
     reply = await TracedTarget(Sessionless(), StoreTraces(store, SINGLE_USER)).send("hello")
     assert reply == TargetReply(text="hi")
+
+
+async def test_a_partial_trace_can_confirm_a_tool_call_without_proving_other_calls_did_not_run():
+    class InventoryTarget:
+        kind = "function"
+
+        async def send(self, message: str, *, session: str | None = None) -> TargetReply:
+            return TargetReply(text="In stock.", session=session)
+
+        async def close(self) -> None:
+            pass
+
+    class InventoryTrace:
+        async def traces(self, *, session, since):
+            return [
+                Trace(
+                    id="tr-inventory",
+                    project_id="default",
+                    spans=[Span(id="a", name="lookup_inventory", kind="TOOL", start_ms=1)],
+                )
+            ]
+
+    reply = await TracedTarget(InventoryTarget(), InventoryTrace()).send("Stock?", session="inventory")
+    assert not reply.tool_calls_observed
+    results = [
+        tool_call_check(reply.tool_calls, tool=name, executed=True, observed=reply.tool_calls_observed)[0]
+        for name in ("lookup_inventory", "check_supplier")
+    ]
+    assert results == [True, None]
