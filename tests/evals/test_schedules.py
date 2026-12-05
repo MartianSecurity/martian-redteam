@@ -66,7 +66,6 @@ CASES = [
 ONE_RUN = Entitlements(edition="enterprise", features=PAID, limits={"concurrent_runs": 1, "concurrent_scoring_jobs": 1})
 """An edition with monitoring that admits one run at a time, so a slot due while a run is in
 progress is skipped."""
-ADMIN = organisation_principal("admin-1", "org-1", frozenset({"admin"}))
 MEMBER = organisation_principal("member-1", "org-1", frozenset({"member"}))
 VIEWER = organisation_principal("viewer-1", "org-1", frozenset({"viewer"}))
 T0 = datetime(2026, 11, 15, 9, 0, tzinfo=UTC)
@@ -649,7 +648,6 @@ def test_a_schedule_refuses_what_it_cannot_run(core_on: Callable[..., Core]) -> 
         ]:
             assert detail in str(core.create(status, **body)["detail"]), body
         native = core.suite("mlflow_fluency")
-        core.principal["current"] = ADMIN
         core.call(
             "PUT",
             "/v1/evals/judge-model",
