@@ -145,10 +145,10 @@ class InsufficientEvidence(ValueError):
 
 def _native_trace(trace: Trace) -> Any:
     from mlflow.entities import Trace as NativeTrace
-    from mlflow.entities import TraceData, TraceInfo, TraceLocation, TraceState
-    from mlflow.tracing.constant import TraceMetadataKey
+    from mlflow.entities import TraceInfo, TraceLocation, TraceState
 
-    from martian.evals.store.mlflow_local import _hex, _mlflow_span, _root_span
+    from martian.evals._mlflow import TraceData
+    from martian.evals.store.mlflow_local import SESSION_KEY, _hex, _mlflow_span, _root_span
 
     trace_id = "tr-" + _hex(trace.id, 32)
     parents = {span.id: span.parent_id for span in trace.spans}
@@ -168,7 +168,7 @@ def _native_trace(trace: Trace) -> Any:
         trace_location=TraceLocation.from_experiment_id("0"),
         request_time=start,
         state=TraceState.OK,
-        trace_metadata={TraceMetadataKey.TRACE_SESSION: trace.session_id} if trace.session_id else {},
+        trace_metadata={SESSION_KEY: trace.session_id} if trace.session_id else {},
     )
     return NativeTrace(info=info, data=TraceData(spans=[root, *spans]))
 
@@ -182,7 +182,7 @@ def _has_texts(value: Any) -> bool:
 
 
 def _input_arguments(evidence: MlflowEvidence, spec: BuiltinJudge, name: str) -> dict[str, Any]:
-    from mlflow.genai.utils.trace_utils import _extract_tools_from_span, extract_retrieval_context_from_trace
+    from martian.evals._mlflow import extract_retrieval_context_from_trace, extract_span_tools
 
     expected = {key: value for key, value in evidence.expectations.items() if key in EXPECTATION_FIELDS}
     has_reference = _has_text(expected.get("expected_response"))
@@ -232,7 +232,7 @@ def _input_arguments(evidence: MlflowEvidence, spec: BuiltinJudge, name: str) ->
                 tool.function
                 for span in native.data.spans
                 if span.span_type in ("LLM", "CHAT_MODEL")
-                for tool in _extract_tools_from_span(span)
+                for tool in extract_span_tools(span)
             ):
                 raise InsufficientEvidence("The trace needs the recorded tool definitions.")
         return {"trace": native, "expectations": expected}
@@ -252,7 +252,7 @@ def _rating(value: Any) -> bool | None:
 
 
 def _feedback_result(name: str, spec: BuiltinJudge, result: Any) -> MlflowJudgeResult:
-    from mlflow.tracing.constant import AssessmentMetadataKey
+    from martian.evals._mlflow import AssessmentMetadataKey
 
     feedback = result if isinstance(result, list) else [result]
     items = [item for item in feedback if not item.name.endswith("/precision")]
@@ -324,10 +324,9 @@ def score_mlflow(
     headers: dict[str, str] | None = None,
 ) -> MlflowJudgeResult:
     """Apply an allowlisted native MLflow scorer to the supplied evidence."""
-    from mlflow import __version__
-    from mlflow.genai import scorers
+    from martian.evals._mlflow import MLFLOW_VERSION, native_judge_class
 
-    if request.version != MLFLOW_JUDGE_VERSION or request.version != f"mlflow-{__version__}":
+    if request.version != MLFLOW_JUDGE_VERSION or request.version != f"mlflow-{MLFLOW_VERSION}":
         return MlflowJudgeResult(error="The pinned MLflow judge version is unavailable.")
     spec = MLFLOW_JUDGES[request.name]
     try:
@@ -344,7 +343,7 @@ def score_mlflow(
     if spec.requires_guidelines:
         options["guidelines"] = request.guidelines
     try:
-        scorer = getattr(scorers, spec.scorer_class)(**options)
+        scorer = native_judge_class(spec.scorer_class)(**options)
         parameters = inspect.signature(scorer.__call__).parameters
         feedback = scorer(**{key: value for key, value in inputs.items() if key in parameters})
         return _feedback_result(request.name, spec, feedback)

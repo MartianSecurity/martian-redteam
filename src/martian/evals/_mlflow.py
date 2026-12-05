@@ -20,7 +20,7 @@ import math
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import mlflow
 from mlflow.entities import Trace as MlflowTrace
@@ -39,6 +39,8 @@ from mlflow.genai.judges.adapters.utils import (
     is_response_format_error,
 )
 from mlflow.genai.judges.adapters.utils import _safe_parse_error as error_text
+from mlflow.genai.utils.trace_utils import _extract_tools_from_span as extract_span_tools
+from mlflow.genai.utils.trace_utils import extract_retrieval_context_from_trace
 from mlflow.metrics.genai.model_utils import _get_provider_instance as provider_instance
 from mlflow.metrics.genai.model_utils import _parse_model_uri as parse_model_uri
 from mlflow.ml_package_versions import FLAVOR_TO_MODULE_NAME
@@ -71,6 +73,8 @@ if TYPE_CHECKING:
     from mlflow.genai.evaluation.utils import EvaluationDatasetTypes as EvaluationDatasetTypes
 
 PRIVATE_DEPENDENCIES: tuple[tuple[str, str], ...] = (
+    ("mlflow", "__version__"),
+    ("mlflow.genai", "scorers"),
     ("mlflow.entities", "Trace"),  # public, imported here to build a trace from its artifact file
     ("mlflow.entities", "TraceData.from_dict"),
     ("mlflow.exceptions", "MlflowException"),
@@ -87,6 +91,8 @@ PRIVATE_DEPENDENCIES: tuple[tuple[str, str], ...] = (
     ("mlflow.genai.judges.adapters.utils", "get_adapter"),
     ("mlflow.genai.judges.adapters.utils", "is_context_window_error"),
     ("mlflow.genai.judges.adapters.utils", "is_response_format_error"),
+    ("mlflow.genai.utils.trace_utils", "_extract_tools_from_span"),
+    ("mlflow.genai.utils.trace_utils", "extract_retrieval_context_from_trace"),
     ("mlflow.metrics.genai.model_utils", "_get_provider_instance"),
     ("mlflow.metrics.genai.model_utils", "_parse_model_uri"),
     ("mlflow.ml_package_versions", "FLAVOR_TO_MODULE_NAME"),
@@ -153,6 +159,16 @@ TRACE_PREVIEW_LENGTH: int = SqlTraceInfo.request_preview.type.length
 """The length of MLflow's ``trace_info.request_preview`` column, and of ``response_preview`` beside
 it, which keep a trace's previews: 1,000 characters, the length MLflow tracing shortens its own
 previews to. Postgres enforces it; SQLite does not."""
+
+
+MLFLOW_VERSION = mlflow.__version__
+
+
+def native_judge_class(name: str) -> type[Any]:
+    """Look up a built-in scorer in MLflow's installed catalogue."""
+    from mlflow.genai import scorers
+
+    return cast(type[Any], getattr(scorers, name))
 
 
 def active_experiment_id() -> str | None:
@@ -392,6 +408,7 @@ __all__ = [
     "MLFLOW_ARTIFACT_LOCATION",
     "MLFLOW_GATEWAY_CALLER_HEADER",
     "MLFLOW_PYTEST_PLUGIN",
+    "MLFLOW_VERSION",
     "PRIVATE_DEPENDENCIES",
     "RUN_ARTIFACT_URI_LENGTH",
     "ReadOnlyTrackingStore",
@@ -409,6 +426,7 @@ __all__ = [
     "PromptRegistryStore",
     "ServerWorkspaceContext",
     "SpansLocation",
+    "TraceData",
     "TraceTagKey",
     "WorkspaceSqlAlchemyStore",
     "WorkspaceStore",
@@ -417,6 +435,8 @@ __all__ = [
     "autologged_modules",
     "build_chat_request",
     "error_text",
+    "extract_retrieval_context_from_trace",
+    "extract_span_tools",
     "get_adapter",
     "get_request_workspace",
     "has_every_table",
@@ -427,6 +447,7 @@ __all__ = [
     "load_dataset_records",
     "lookup_model_cost",
     "mlflow_test_attr",
+    "native_judge_class",
     "parse_model_uri",
     "provider_instance",
     "restore_active_experiment_id",
