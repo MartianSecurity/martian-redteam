@@ -74,6 +74,7 @@ from martian.evals.records.lease import WorkLeaseLost, current_work_lease
 from martian.evals.records.queue import RECORDING, Claim, SqlWorkQueue
 from martian.evals.server.dependencies import (
     EntitlementsDep,
+    JudgeSettingsDep,
     PrincipalDep,
     RecordsDep,
     StoreDep,
@@ -94,13 +95,14 @@ from martian.evals.server.principal import SINGLE_USER, Principal
 from martian.evals.server.projection import DEFAULT_PROJECT, derived_id, project_key, run_out
 from martian.evals.server.runs import find_run, lookup_run, project_keys, writable_key, writable_project
 from martian.evals.server.schemas import EvalRunOut
-from martian.evals.server.scoring import find_suite_version, with_models
+from martian.evals.server.scoring import find_suite_version, require_compatible_judge_models, with_models
 from martian.evals.server.write_schemas import EvalRunRequest, ResumeRequest
 from martian.evals.store import EvalStore, StoreError
 from martian.evals.worker import ProcessWorker, QueueWorker, Work, WorkerServices, dump_work, sdk_judge
 from martian.evals.worker.execute import INTERRUPTED, LIMITS_KEY, interrupt
 from martian.evals.worker.hooks import is_installed
 from martian.evals.worker.queue import entry_id
+from martian.evals.worker.scorers import is_mlflow_judge
 from martian.evals.worker.targets import TargetRefused, http_pin
 
 log = logging.getLogger("martian.evals.worker")
@@ -407,13 +409,15 @@ class LocalWorker:
         suite = await records.get_suite(principal, DEFAULT_PROJECT, run.suite_id, version=run.suite_version)
         if suite is None:
             raise StoreError("not_found", "Suite version not found")
+        scorers = await with_models(self._settings, principal, list(suite.scorers))
+        require_compatible_judge_models(scorers)
         await records.create_scoring_job(
             principal,
             run.project_id,
             ScoringJob(
                 id=_suite_job_id(run.id),
                 run_id=run.id,
-                scorers=await with_models(self._settings, principal, list(suite.scorers)),
+                scorers=scorers,
                 policies=list(suite.policies),
                 suite_id=suite.id,
                 suite_version=suite.version,
@@ -515,6 +519,7 @@ async def launch_local_run(
     store: StoreDep,
     records: RecordsDep,
     worker: WorkerDep,
+    settings: JudgeSettingsDep = None,
 ) -> EvalRunOut:
     run_id = run_id_for(body.request_id)
     if existing := await lookup_run(store, records, principal, run_id):
@@ -533,6 +538,8 @@ async def launch_local_run(
         if suite is None:
             raise HTTPException(404, "Suite version not found")
         _acknowledged(suite, body.acknowledge_model_cost)
+        if any(is_mlflow_judge(scorer) for scorer in suite.scorers):
+            require_compatible_judge_models(await with_models(settings, principal, list(suite.scorers)))
     run = await admit_run(
         store,
         records,
@@ -565,6 +572,7 @@ async def run_again(
     store: StoreDep,
     records: RecordsDep,
     worker: WorkerDep,
+    settings: JudgeSettingsDep = None,
 ) -> EvalRunOut:
     original = await find_run(store, records, principal, run_id)
     again_id = run_id_for(body.request_id)
@@ -588,6 +596,8 @@ async def run_again(
         if suite is None:
             raise HTTPException(422, "The run's suite version is no longer saved")
         _acknowledged(suite, body.acknowledge_model_cost)
+        if any(is_mlflow_judge(scorer) for scorer in suite.scorers):
+            require_compatible_judge_models(await with_models(settings, principal, list(suite.scorers)))
     run = await admit_run(
         store,
         records,

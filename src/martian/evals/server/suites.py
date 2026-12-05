@@ -29,6 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from martian.evals._digits import ascii_digits
 from martian.evals.judge_settings import JudgeModel
+from martian.evals.mlflow_judges import shared_guidelines
 from martian.evals.model import PanelMember, Policy, ScorerVersion, Suite, suite_digest
 from martian.evals.server.dependencies import (
     JudgeSettingsDep,
@@ -83,9 +84,7 @@ def suite_out(suite: Suite) -> dict[str, Any]:
         "name": suite.name,
         "definition": {
             "scorers": sorted(scorer.name for scorer in suite.scorers),
-            "guidelines": next(
-                (str(s.criteria.get("guidelines", "")) for s in suite.scorers if s.name == "policy"), ""
-            ),
+            "guidelines": shared_guidelines(suite.scorers),
             "revision": CRITERIA_REVISION,
             "policies": [policy_out(p) for p in sorted(suite.policies, key=lambda p: p.scorer)],
             **checks_out(suite.scorers),

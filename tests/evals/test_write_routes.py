@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
 from martian.evals.manifests import CHANGED, PAUSED, manifest_for
+from martian.evals.mlflow_judges import MLFLOW_JUDGES
 from martian.evals.model import Case
 from martian.evals.records.sql import SqlRecordStore
 from martian.evals.server import (
@@ -252,6 +253,7 @@ def test_the_scorers_read_the_worker_an_edition_binds_on_its_own_application():
             assert answered.status_code == 200, answered.text
             available = {s["name"]: s["available"] for s in answered.json()}
             assert (available["exact_match"], available["correctness"]) == (True, judging)
+            assert all(available[name] is judging for name in MLFLOW_JUDGES)
 
 
 def test_scoring_needs_a_completed_run_and_a_judge_for_model_scorers(records):
@@ -266,6 +268,7 @@ def test_scoring_needs_a_completed_run_and_a_judge_for_model_scorers(records):
             "correctness": False,
             "safety": False,
             "policy": False,
+            **dict.fromkeys(MLFLOW_JUDGES, False),
         }
         run = served.completed_run()
         judged = {"request_id": request_id(), "scorers": ["safety"], "acknowledge_model_cost": True}

@@ -36,6 +36,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from martian.evals.mlflow_judges import shared_guidelines
 from martian.evals.model import (
     CaseResult,
     Policy,
@@ -572,7 +573,7 @@ def job_config(job: ScoringJob) -> dict[str, Any]:
         pinned = {"scorers": pinned, "policies": [policy.model_dump(mode="json") for policy in policies]}
     config: dict[str, Any] = {
         "scorers": [scorer.name for scorer in job.scorers],
-        "guidelines": next((str(s.criteria.get("guidelines", "")) for s in job.scorers if s.name == "policy"), ""),
+        "guidelines": shared_guidelines(job.scorers),
         "policies": [policy_out(policy) for policy in policies],
         "definition_digest": digest(pinned),
         **checks_out(job.scorers),

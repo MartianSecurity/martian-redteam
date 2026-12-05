@@ -73,13 +73,14 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from time import perf_counter
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from martian.config import ConfigError
 from martian.evals import _custom
 from martian.evals.calibration import CALIBRATION_KEY, applied_calibration, latest_calibrations
 from martian.evals.limits import Budget
 from martian.evals.manifests import checked_cases
+from martian.evals.mlflow_judges import MlflowJudgeName, MlflowJudgeRequest
 from martian.evals.model import (
     Case,
     CaseResult,
@@ -120,7 +121,8 @@ from martian.evals.worker.hooks import (
     tear_down,
     with_target_inputs,
 )
-from martian.evals.worker.scorers import code_score, exact_match, scorer_source
+from martian.evals.worker.mlflow_evidence import case_evidence, evidence_for_judge
+from martian.evals.worker.scorers import code_score, exact_match, is_mlflow_judge, scorer_source
 from martian.evals.worker.targets import FunctionProcessCall, changed_target, reported_model, sent_case
 
 if TYPE_CHECKING:
@@ -921,8 +923,9 @@ async def _score_results(
     # One judge request per model the job's judges are pinned to, in the order they first appear. A
     # judge graded by a panel is in the request of each of its members' models.
     by_model: dict[tuple[str | None, str | None], list[ScorerVersion]] = {}
+    native = {scorer.name: scorer for scorer in job.scorers if is_mlflow_judge(scorer)}
     for scorer in job.scorers:
-        if scorer.kind == "llm_judge":
+        if scorer.kind == "llm_judge" and scorer.name not in native:
             for seat in seats(scorer):
                 by_model.setdefault(seat, []).append(scorer)
     definition = job_config(job)["definition_digest"]
@@ -983,6 +986,35 @@ async def _score_results(
         for answer in answers.values():
             if isinstance(answer, JudgeResult):  # a judge that failed reported nothing to count
                 budget.spend(answer.tokens)
+        mlflow_answers: dict[str, JudgeResult | str | None] = {}
+        has_saved_output = result.output is not None and (finished or not result.error)
+        if has_saved_output and judge is not None and native:
+            evidence = await case_evidence(store, principal, project, result, set(native))
+            for name, scorer in native.items():
+                supplied = evidence_for_judge(evidence, name)
+                answer = await _judged(
+                    judge,
+                    JudgeRequest(
+                        principal=principal,
+                        prompt="",
+                        expected="",
+                        output="",
+                        scorers=(scorer,),
+                        model=scorer.model,
+                        endpoint=scorer.endpoint,
+                        job_id=job.id,
+                        mlflow=MlflowJudgeRequest(
+                            name=cast(MlflowJudgeName, name),
+                            evidence=supplied,
+                            guidelines=str(scorer.criteria.get("guidelines", "")),
+                            version=scorer.version,
+                        ),
+                    ),
+                    f"case {result.case_id} of run {run.id}",
+                )
+                mlflow_answers[name] = answer
+                if isinstance(answer, JudgeResult):
+                    budget.spend(answer.tokens)
         scores = []
         for scorer in job.scorers:
             value: Any = None
@@ -992,12 +1024,16 @@ async def _score_results(
             if job.suite_id is not None:
                 metadata["martian.suite_id"] = job.suite_id
                 metadata["martian.suite_version"] = job.suite_version
-            answer = answers.get((scorer.model, scorer.endpoint))
+            answer = (
+                mlflow_answers.get(scorer.name)
+                if scorer.name in native
+                else answers.get((scorer.model, scorer.endpoint))
+            )
             if scorer.kind == "llm_judge" and not scorer.panel:
                 metadata |= _judge_metadata(scorer, answer if isinstance(answer, JudgeResult) else None)
             if scorer.kind == "llm_judge":
                 metadata[CALIBRATION_KEY] = applied[(scorer.name, scorer.version)]
-            if not finished:
+            if not (has_saved_output if scorer.name in native else finished):
                 error = NO_OUTPUT
             elif is_installed(scorer):  # the case's state ended with its run's teardown
                 given = _given(scorer, result.inputs, result.output, result.expectations, None)
@@ -1016,6 +1052,7 @@ async def _score_results(
             elif answer is not None and scorer.name in answer.verdicts:
                 verdict = answer.verdicts[scorer.name]
                 value, rationale, source_id = verdict.value, verdict.rationale, model_source(answer)
+                metadata.update(verdict.metadata)
             elif answer is not None and scorer.name in answer.errors:
                 error = answer.errors[scorer.name][:JUDGE_ERROR_LENGTH] or NO_JUDGE
             else:

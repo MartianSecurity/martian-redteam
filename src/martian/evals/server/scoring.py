@@ -24,12 +24,14 @@ the contract's operations have none.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from martian.evals.judge_settings import JudgeSettings
+from martian.evals.mlflow_judges import GUIDELINE_SCORERS, MLFLOW_JUDGES, shared_guidelines
 from martian.evals.model import Policy, Run, ScorerVersion, ScoringJob
 from martian.evals.outbox import save_score
 from martian.evals.records import RecordStore
@@ -65,7 +67,12 @@ from martian.evals.store import EvalStore, StoreError
 # `execute` as a module: the worker package imports these routes while it is importing it.
 from martian.evals.worker import Work, execute
 from martian.evals.worker.checks import is_check
-from martian.evals.worker.scorers import BUILTIN_SCORERS, CODE_SCORERS, JUDGE_SCORERS, builtin_scorer
+from martian.evals.worker.scorers import (
+    BUILTIN_SCORERS,
+    CODE_SCORERS,
+    builtin_scorer,
+    is_mlflow_judge,
+)
 
 router = APIRouter(prefix="/v1/evals", tags=["evals"])
 
@@ -137,6 +144,12 @@ async def with_models(
     ]
 
 
+def require_compatible_judge_models(scorers: Sequence[ScorerVersion]) -> None:
+    """Refuse an endpoint that cannot run the selected native judges."""
+    if any(is_mlflow_judge(scorer) and scorer.endpoint for scorer in scorers):
+        raise HTTPException(422, "MLflow judges require a provider model without a custom endpoint.")
+
+
 async def scoring_plan(
     store: EvalStore,
     records: RecordStore,
@@ -160,7 +173,7 @@ async def _planned(
         suite = await find_suite_version(records, principal, body.suite_version_id)
         if suite is None:
             raise HTTPException(404, "Not found")
-        guidelines = next((str(s.criteria.get("guidelines", "")) for s in suite.scorers if s.name == "policy"), "")
+        guidelines = shared_guidelines(suite.scorers)
         kept = [s for s in suite.scorers if is_check(s)]
         if (
             sorted(body.scorers) != sorted(s.name for s in suite.scorers if not is_check(s))
@@ -184,20 +197,35 @@ async def check_catalogue(principal: PrincipalDep) -> dict[str, Any]:
 
 
 @router.get("/scorers", response_model=None)
-async def scorers(principal: PrincipalDep, worker: OptionalWorkerDep) -> list[dict[str, Any]]:
+async def scorers(
+    principal: PrincipalDep, worker: OptionalWorkerDep, settings: JudgeSettingsDep
+) -> list[dict[str, Any]]:
     # The worker through its dependency, as every route reads it, so an edition that binds the
     # dependency (the server mounts the core on its own application) is served the same.
-    judging = worker is not None and worker.judges
-    return [
-        {
+    judging = bool(worker is not None and worker.judges)
+    default = await settings.default_model(principal) if judging and settings is not None else None
+    endpoint_configured = default is not None and default.endpoint is not None
+    options = []
+    for name in BUILTIN_SCORERS:
+        native = MLFLOW_JUDGES.get(name)
+        entry: dict[str, Any] = {
             "name": name,
-            "label": LABELS[name],
-            "source": "LLM_JUDGE" if name in JUDGE_SCORERS else "CODE",
-            "available": judging or name in CODE_SCORERS,
-            "requires_guidelines": name == "policy",
+            "label": f"MLflow · {native.label}" if native else LABELS[name],
+            "source": "CODE" if name in CODE_SCORERS else "LLM_JUDGE",
+            "available": name in CODE_SCORERS or (judging and not (native and endpoint_configured)),
+            "requires_guidelines": name in GUIDELINE_SCORERS,
         }
-        for name in BUILTIN_SCORERS
-    ]
+        if native:
+            entry.update(
+                provider="MLflow",
+                evidence=native.evidence,
+                value_kind=native.kind,
+                requires_expectation=native.expectation,
+            )
+            if judging and endpoint_configured:
+                entry["unavailable_reason"] = "MLflow judges require a provider model without a custom endpoint."
+        options.append(entry)
+    return options
 
 
 async def _job(records: RecordStore, principal: Principal, run: Run, job_id: str) -> ScoringJob | None:
@@ -241,6 +269,7 @@ async def score(
         raise HTTPException(409, "Complete the target run before scoring saved outputs")
     if any(s.kind == "llm_judge" for s in scorers) and not worker.judges:
         raise HTTPException(422, "Model judges require a judge configured for this installation's worker")
+    require_compatible_judge_models(scorers)
     if any(j.state in ACTIVE for j in await records.list_scoring_jobs(principal, run.project_id, run.id)):
         raise HTTPException(409, "A scoring job is already active for this run")
     await ensure_scoring_place(store, records, principal, entitlements)

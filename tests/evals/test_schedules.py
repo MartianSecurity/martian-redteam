@@ -545,7 +545,7 @@ class Core:
         assert response.status_code == status, response.text
         return response.json() if response.content else None
 
-    def suite(self) -> str:
+    def suite(self, judge_name: str = "correctness") -> str:
         """Save the suite the schedules run: a check gated at 80% and a model judge."""
         saved = self.call(
             "POST",
@@ -554,7 +554,7 @@ class Core:
             json={
                 "request_id": str(uuid.uuid4()),
                 "name": "Regression",
-                "scorers": ["contains_expected", "correctness"],
+                "scorers": ["contains_expected", judge_name],
                 "policies": [{"name": "contains_expected", "threshold": 0.8}],
             },
         )
@@ -647,6 +647,15 @@ def test_a_schedule_refuses_what_it_cannot_run(core_on: Callable[..., Core]) -> 
             ({"suite_version_id": suite, "limits": {"max_turns": 3}}, 422, "Extra inputs"),
         ]:
             assert detail in str(core.create(status, **body)["detail"]), body
+        native = core.suite("mlflow_fluency")
+        core.call(
+            "PUT",
+            "/v1/evals/judge-model",
+            200,
+            json={"model": "openai:/fixture", "endpoint": "http://localhost:4000/v1"},
+        )
+        assert core.create(422, suite_version_id=native)["detail"].startswith("MLflow judges require")
+        assert core.call("GET", "/v1/evals/schedules", 200)["items"] == []
         # The same request again is the same schedule; its id with another request is refused.
         request_id = str(uuid.uuid4())
         first = core.create(request_id=request_id, suite_version_id=suite)

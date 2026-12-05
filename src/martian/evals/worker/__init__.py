@@ -65,6 +65,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 from martian.evals.model import Case, Run, ScorerVersion, Target, Value
 
 if TYPE_CHECKING:
+    from martian.evals.mlflow_judges import MlflowJudgeRequest
     from martian.evals.server.principal import Principal
 
 
@@ -184,12 +185,14 @@ class JudgeRequest:
     model: str | None = None
     endpoint: str | None = None
     job_id: str = ""
+    mlflow: MlflowJudgeRequest | None = None
 
 
 @dataclass(frozen=True)
 class Verdict:
     value: Value
     rationale: str = ""
+    metadata: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

@@ -81,7 +81,7 @@ def served(tmp_path):
 
 
 def test_the_copy_has_the_expected_contract_version():
-    assert CONTRACT["info"]["version"] == VERSION == "10"
+    assert CONTRACT["info"]["version"] == VERSION == "11"
     assert CONTRACT["info"]["title"] == "Martian Evals API"
 
 

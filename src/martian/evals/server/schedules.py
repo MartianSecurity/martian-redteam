@@ -70,7 +70,7 @@ from martian.evals.server.projection import (
 )
 from martian.evals.server.quality import compare_assessments, compare_runs, scorecard
 from martian.evals.server.runs import project_keys, run_results, writable_key
-from martian.evals.server.scoring import find_suite_version, with_models
+from martian.evals.server.scoring import find_suite_version, require_compatible_judge_models, with_models
 from martian.evals.store import EvalStore
 from martian.evals.worker import RunsSchedules, Work, Worker
 from martian.evals.worker.schedule import NO_JUDGE, due_slot, suite_job_id
@@ -198,6 +198,7 @@ def _judging(worker: Worker, schedule: Schedule, acknowledged: bool = True) -> N
             raise HTTPException(422, NO_ACKNOWLEDGEMENT)
         if not worker.judges:
             raise HTTPException(422, NO_JUDGE)
+        require_compatible_judge_models(schedule.scorers)
 
 
 async def _submit(worker: Worker, principal: Principal, schedule: Schedule) -> None:

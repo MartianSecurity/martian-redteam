@@ -13,12 +13,13 @@ from urllib.parse import urlencode
 
 from martian.evals._mlflow import MLFLOW_ARTIFACT_LOCATION, Attachment, local_trace_path
 from martian.evals.model import Trace
-from martian.evals.server.principal import Principal
 from martian.evals.store import EvalStore, StoreError
 from martian.evals.trace_conventions import map_trace
 
 if TYPE_CHECKING:
     from mlflow.entities import TraceInfo
+
+    from martian.evals.server.principal import Principal
 
 AUDIO_BYTES = 50 * 1024 * 1024
 ATTACHMENT_ID = r"^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
