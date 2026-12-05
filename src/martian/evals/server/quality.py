@@ -23,6 +23,7 @@ from statistics import mean
 from typing import Any
 
 from martian.evals._promptfoo_comparison import COMPARISON_BASIS
+from martian.evals.mlflow_judges import MLFLOW_JUDGE_VERSION, MLFLOW_JUDGES
 from martian.evals.model import Run, Value, digest
 from martian.evals.server.projection import Assessment, ReviewRow, dataset_identity
 from martian.evals.server.schemas import EvalItemOut
@@ -96,7 +97,9 @@ def scorecard(
     for name, rows in by_name.items():
         # Never count missing or errored rows in the pass-rate denominator.
         values = [r.value for r in rows if r.value is not None and not r.error]
-        kind = _kind(name, values)
+        native = MLFLOW_JUDGES.get(name)
+        native_rows = native and any(r.provenance.get("martian.judge.version") == MLFLOW_JUDGE_VERSION for r in rows)
+        kind = native.kind if native is not None and native_rows else _kind(name, values)
         boolean = kind == "boolean"
         passed = sum(v is True for v in values)
         nums = [float(v) for v in values if type(v) in (int, float)]

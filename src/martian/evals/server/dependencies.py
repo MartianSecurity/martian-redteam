@@ -50,7 +50,7 @@ def optional_worker(request: Request) -> Worker | None:
 
 def current_judge_settings(request: Request) -> JudgeSettings | None:
     """Where the edition keeps the default judge model, or ``None`` when it keeps none."""
-    settings: JudgeSettings | None = request.app.state.martian_evals_judge_settings
+    settings: JudgeSettings | None = getattr(request.app.state, "martian_evals_judge_settings", None)
     return settings
 
 

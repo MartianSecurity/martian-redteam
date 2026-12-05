@@ -430,7 +430,7 @@ routes, and `tests/evals/test_blind_review.py` blind double review: a second rev
 nothing of the first answer through the routes until they answer, the answers given blind, a
 viewer-specific calibration statistics, and the agreement on blind answers.
 `tests/evals/test_read_contract.py` checks each operation and the schemas it uses against a copy
-of the contract (`tests/evals/contracts/evals-api-v10.json`, unchanged from the server; see
+of the contract (`tests/evals/contracts/evals-api-v11.json`, unchanged from the server; see
 `tests/evals/evals_contract.py`) and validates the responses against it, with UUIDs and
 date-times checked.
 
@@ -596,6 +596,10 @@ All paths are under `/v1/evals`. How the core carries them out:
   version 4 of the contract); it cannot name a [custom Python scorer](#custom-scorers-in-the-worker):
   the contract's `scorers` are the built-in names, so any other is `422`, and `GET /scorers` does
   not offer one.
+- **MLflow judges.** The catalog includes the 21 open-source model judges shipped in MLflow 3.18.0.
+  Their `mlflow_*` criterion IDs are selectable in **Score saved outputs** and scoring suites.
+  Each score keeps the pinned MLflow revision and the judge model. The existing Martian rubric
+  IDs continue to identify their own definitions. See [the catalog](#mlflow-built-in-judges).
 - **Reviews.** A review is a new link in its case's chain for one criterion: `human_review`, or a
   queue's question. It names the review it replaces (`previous_id`); a stale one is `409`. A
   complete review also stores the answer as a human score, on the case's trace too. That score
@@ -1720,6 +1724,34 @@ process. It also loads and writes a suite file with an installed check, and show
 evals run` refuses one, in a conversation suite too, and an audit lists it as not audited.
 
 ## Judge models
+
+### MLflow built-in judges
+
+The choices in `GET /v1/evals/scorers` come from the installed [MLflow judge catalog](https://mlflow.org/docs/3.18.0/genai/eval-monitor/scorers/llm-judge/predefined/).
+Choose up to seven criteria per saved-output job and acknowledge model cost. Select **Judge
+guidelines** for the shared text used by Guidelines and Conversational Guidelines.
+
+| Evidence | Available judges |
+| --- | --- |
+| Saved request and response | Answer relevance, correctness, answer completeness, fluency, safety, semantic equivalence, summarization, guidelines, per-case guidelines |
+| Saved retriever spans and their documents | Retrieval relevance, retrieval groundedness, retrieval sufficiency |
+| Saved tool spans and the tool definitions recorded on a model span | Tool call correctness, tool call efficiency |
+| Recorded turns of one conversation | Conversation completeness, conversational guidelines, conversational role adherence, conversational safety, conversational tool call efficiency, knowledge retention, user frustration |
+
+Correctness and retrieval sufficiency need an expected response or expected facts. Correctness uses
+an expected response when it contains text and falls back to expected facts. Semantic equivalence
+needs an expected response. Per-case guidelines reads the case's `guidelines` expectation.
+An ineligible case records **Insufficient evidence**. An unknown rating records **Inconclusive**.
+Both stay out of pass and fail rates. Retrieval
+relevance stores the proportion of retrieved chunks judged relevant. Retrieval groundedness and
+sufficiency pass when all assessments pass. Retrieval scores retain the individual MLflow assessments.
+User frustration retains MLflow's `none`, `resolved`, or `unresolved` categories.
+
+The job reads traces through the project's own store. It limits a case to 128 spans, 30 conversation
+turns, 16 retrieved documents and 128,000 bytes of evidence. The local app uses the configured
+provider model. The hosted worker calls the authorized Agents judge, which uses the allowlisted
+Bedrock model. An organization using an explicit custom judge endpoint can select the Martian
+judges at that endpoint. The MLflow catalog requires a provider model without a custom endpoint.
 
 Each judge runs on a model of its own, or on the default judge model when it names none.
 

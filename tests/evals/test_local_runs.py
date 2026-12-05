@@ -304,6 +304,23 @@ def test_a_launch_names_a_known_target_dataset_and_suite_and_is_idempotent(clien
         "detail": "Model scoring requires cost acknowledgement"
     }
 
+    native = save_suite(client, str(uuid.uuid4()), ["mlflow_fluency"])
+    call(
+        client,
+        "PUT",
+        "/v1/evals/judge-model",
+        200,
+        json={"model": "openai:/fixture", "endpoint": "http://localhost:4000/v1"},
+    )
+    assert call(
+        client,
+        "POST",
+        RUNS,
+        422,
+        json={**body, "suite_version_id": native["id"], "acknowledge_model_cost": True},
+    )["detail"].startswith("MLflow judges require")
+    assert not target.requests
+
     request_id = str(uuid.uuid4())
     sent = {**body, "request_id": request_id, "suite_version_id": suite["id"]}
     first = call(client, "POST", RUNS, 202, json=sent)

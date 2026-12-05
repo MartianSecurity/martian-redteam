@@ -52,6 +52,14 @@ from martian.evals._digits import ascii_digits
 from martian.evals._judge_transport import DEFAULT_RATE_LIMIT_WAIT_SECONDS, MODEL_VERSION_KEY
 from martian.evals.judges import RESPONSE_RUBRICS_VERSION, _response_judge
 from martian.evals.limits import reported_tokens
+from martian.evals.mlflow_judges import (
+    MLFLOW_JUDGE_VERSION,
+    InsufficientEvidence,
+    MlflowJudgeResult,
+    accepts_mlflow_value,
+    require_evidence_bounds,
+    score_mlflow,
+)
 from martian.evals.model import ScorerVersion
 from martian.evals.worker import Judge, JudgeError, JudgeRequest, JudgeResult, Verdict
 from martian.evals.worker.scorers import is_builtin, scorer_source
@@ -86,6 +94,23 @@ NO_MODEL = (
     "model of its own"
 )
 RATIONALE_LENGTH = 2000
+
+
+def _mlflow_result(request: JudgeRequest, model: str, answer: MlflowJudgeResult) -> JudgeResult:
+    assert request.mlflow is not None
+    name = request.mlflow.name
+    errors: dict[str, str] = {}
+    if answer.value is None and answer.error:
+        verdicts: dict[str, Verdict] = {}
+        errors = {name: answer.error}
+    elif not answer.error and accepts_mlflow_value(name, answer.value) and answer.rationale:
+        metadata = {"martian.mlflow.assessments": answer.details} if answer.details else {}
+        verdicts = {name: Verdict(answer.value, answer.rationale, metadata)}
+    else:
+        raise JudgeError("MLflow returned an invalid typed score")
+    return JudgeResult(
+        model=model, verdicts=verdicts, judge_version=MLFLOW_JUDGE_VERSION, errors=errors, tokens=answer.tokens
+    )
 
 
 class _Ungradable(Exception):
@@ -171,6 +196,17 @@ def sdk_judge(
         uri = request.model or model
         if uri is None:
             raise JudgeError(NO_MODEL)
+        if request.mlflow is not None:
+            if request.endpoint is not None or address_policy is not None:
+                raise JudgeError("MLflow judges require a provider model without a custom endpoint")
+            answer = await asyncio.to_thread(
+                score_mlflow,
+                request.mlflow,
+                uri,
+                inference_params=options["inference_params"],
+                headers=options["headers"],
+            )
+            return _mlflow_result(request, uri, answer)
         graded: list[tuple[ScorerVersion, str]] = []
         errors: dict[str, str] = {}
         context = request.expected.strip()
@@ -335,6 +371,22 @@ def agents_judge(
             )
         if not request.job_id:
             raise JudgeError("The Agents judge needs the scoring job's id")
+        if request.mlflow is not None:
+            try:
+                require_evidence_bounds(request.mlflow.evidence)
+            except InsufficientEvidence as error:
+                return _mlflow_result(
+                    request, request.model or "", MlflowJudgeResult(error=f"Insufficient evidence. {error}")
+                )
+            reply = await send(request, {"mlflow": request.mlflow.model_dump(mode="json")})
+            model = _model_uri(reply.get("model")) if isinstance(reply, dict) else None
+            if model is None or reply.get("revision") != MLFLOW_JUDGE_VERSION:
+                raise JudgeError("Agents' MLflow judge returned an invalid model or revision")
+            try:
+                native = MlflowJudgeResult.model_validate(reply.get("mlflow"))
+            except ValidationError:
+                raise JudgeError("Agents' MLflow judge returned an invalid score") from None
+            return _mlflow_result(request, model, native)
         builtins: list[str] = []
         definitions: list[dict[str, Any]] = []
         errors: dict[str, str] = {}
@@ -351,6 +403,33 @@ def agents_judge(
                 errors[scorer.name] = str(reason)
         if not builtins and not definitions:
             return JudgeResult(model="", errors=errors)
+        criteria: dict[str, Any] = {"scorers": builtins, "guidelines": guidelines}
+        if definitions:
+            criteria["definitions"] = definitions
+        reply = await send(request, criteria)
+        by_name = {d["name"]: d["definition"] for d in definitions}
+        requested = set(builtins) | set(by_name)
+        scores = reply.get("scores") if isinstance(reply, dict) else None
+        model = _model_uri(reply.get("model")) if isinstance(reply, dict) else None
+        revision = reply.get("revision") if isinstance(reply, dict) else None
+        if (
+            not isinstance(scores, dict)
+            or set(scores) != requested
+            or model is None
+            or revision != AGENTS_REVISIONS[1 if definitions else 0]
+            or any(
+                not isinstance(score, dict)
+                or not _accepts(by_name.get(name), score.get("value"))
+                or not isinstance(score.get("rationale"), str)
+                or not 1 <= len(score["rationale"]) <= RATIONALE_LENGTH
+                for name, score in scores.items()
+            )
+        ):
+            raise JudgeError("Agents' judge returned invalid typed scores")
+        verdicts = {name: Verdict(score["value"], score["rationale"]) for name, score in scores.items()}
+        return JudgeResult(model=model, verdicts=verdicts, judge_version=revision, errors=errors)
+
+    async def send(request: JudgeRequest, criteria: dict[str, Any]) -> Any:
         answer = connection(request.principal)
         found = await answer if inspect.isawaitable(answer) else answer
         body: dict[str, Any] = {
@@ -359,11 +438,8 @@ def agents_judge(
             "prompt": request.prompt,
             "expected": request.expected,
             "output": request.output,
-            "scorers": builtins,
-            "guidelines": guidelines,
+            **criteria,
         }
-        if definitions:
-            body["definitions"] = definitions
         if found.action_id is not None:
             body["action_id"] = found.action_id
         if request.model is not None:
@@ -388,30 +464,9 @@ def agents_judge(
                 AGENTS_STATUS.get(response.status_code, f"Agents' judge answered HTTP {response.status_code}")
             )
         try:
-            reply = response.json()
+            return response.json()
         except ValueError:
-            reply = None
-        by_name = {d["name"]: d["definition"] for d in definitions}
-        requested = set(builtins) | set(by_name)
-        scores = reply.get("scores") if isinstance(reply, dict) else None
-        model = _model_uri(reply.get("model")) if isinstance(reply, dict) else None
-        revision = reply.get("revision") if isinstance(reply, dict) else None
-        if (
-            not isinstance(scores, dict)
-            or set(scores) != requested
-            or model is None
-            or revision != AGENTS_REVISIONS[1 if definitions else 0]
-            or any(
-                not isinstance(score, dict)
-                or not _accepts(by_name.get(name), score.get("value"))
-                or not isinstance(score.get("rationale"), str)
-                or not 1 <= len(score["rationale"]) <= RATIONALE_LENGTH
-                for name, score in scores.items()
-            )
-        ):
-            raise JudgeError("Agents' judge returned invalid typed scores")
-        verdicts = {name: Verdict(score["value"], score["rationale"]) for name, score in scores.items()}
-        return JudgeResult(model=model, verdicts=verdicts, judge_version=revision, errors=errors)
+            return None
 
     return judge
 

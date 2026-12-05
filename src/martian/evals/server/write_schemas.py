@@ -31,9 +31,10 @@ from pydantic import (
 )
 
 from martian.evals.judge_settings import ENDPOINT_PATTERN, MODEL_URI_PATTERN, judge_model_problem
+from martian.evals.mlflow_judges import GUIDELINE_SCORERS, MLFLOW_JUDGES, MlflowJudgeName
 from martian.evals.model import MAX_PANEL, MIN_PANEL, RunLimits
 from martian.evals.server.schemas import TraceQuery
-from martian.evals.worker.scorers import CODE_SCORERS, JUDGE_SCORERS
+from martian.evals.worker.scorers import CODE_SCORERS, JUDGE_SCORERS, MODEL_SCORERS
 
 ScorerName = Literal[
     "exact_match",
@@ -44,6 +45,7 @@ ScorerName = Literal[
     "safety",
     "policy",
 ]
+SavedOutputScorerName = Literal[ScorerName, MlflowJudgeName]
 RESERVED_NAMES = frozenset({*CODE_SCORERS, *JUDGE_SCORERS, "human_review", "martian_triage"})
 CheckType = Literal[
     "contains",
@@ -132,7 +134,7 @@ class ScoreRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     request_id: uuid.UUID
-    scorers: list[ScorerName] = Field(default_factory=list, max_length=7)
+    scorers: list[SavedOutputScorerName] = Field(default_factory=list, max_length=7)
     judges: list[JudgeReference] = Field(default_factory=list, max_length=7)
     suite_version_id: uuid.UUID | None = None
     guidelines: str = Field(default="", max_length=4000)
@@ -148,7 +150,7 @@ class ScoreRequest(BaseModel):
             not len(self.scorers) + len(names) + len(self.checks) >= 1
             or len(self.scorers) + len(names) > 7
             or len(set(names)) != len(names)
-            or set(names) & {*CODE_SCORERS, *JUDGE_SCORERS}
+            or set(names) & {*CODE_SCORERS, *JUDGE_SCORERS, *self.scorers}
         ):
             raise ValueError("Choose one to seven unique criteria")
         labels = [check.label for check in self.checks]
@@ -156,11 +158,14 @@ class ScoreRequest(BaseModel):
             raise ValueError("Name each check once, and give it a name no other criterion has")
         if reserved := sorted(set(labels) & RESERVED_NAMES):
             raise ValueError(f"{', '.join(reserved)} is a reserved name; name the check something else")
-        if "policy" in self.scorers and not self.guidelines.strip():
-            raise ValueError("Policy scoring requires guidelines")
-        if "policy" not in self.scorers and self.guidelines:
-            raise ValueError("Guidelines require the policy scorer")
-        if (set(JUDGE_SCORERS) & set(self.scorers) or self.judges) and not self.acknowledge_model_cost:
+        requires_guidelines = bool(GUIDELINE_SCORERS.intersection(self.scorers))
+        if requires_guidelines and not self.guidelines.strip():
+            if "policy" in self.scorers:
+                raise ValueError("Policy scoring requires guidelines")
+            raise ValueError("Selected judges require guidelines")
+        if not requires_guidelines and self.guidelines:
+            raise ValueError("Guidelines require a guidelines judge")
+        if (set(MODEL_SCORERS) & set(self.scorers) or self.judges) and not self.acknowledge_model_cost:
             raise ValueError("Model scoring requires cost acknowledgement")
         return self
 
@@ -197,7 +202,7 @@ class ReviewRequest(BaseModel):
 class CriterionPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: ScorerName
+    name: SavedOutputScorerName
     direction: Literal["higher", "lower"] = "higher"
     threshold: float | None = Field(default=None, allow_inf_nan=False)
     minimum_coverage: float = Field(default=1, ge=0, le=1)
@@ -210,7 +215,7 @@ class SuiteRequest(BaseModel):
     suite_id: uuid.UUID | None = None
     expected_version: int = Field(default=0, ge=0)
     name: str = Field(min_length=1, max_length=120)
-    scorers: list[ScorerName] = Field(max_length=7)
+    scorers: list[SavedOutputScorerName] = Field(max_length=7)
     guidelines: str = Field(default="", max_length=4000)
     policies: list[CriterionPolicy] = Field(default_factory=list, max_length=7)
     checks: list[CheckRequest] = Field(default_factory=list, max_length=MAX_CHECKS)
@@ -230,8 +235,11 @@ class SuiteRequest(BaseModel):
         if not self.name.strip():
             raise ValueError("Name is required")
         for policy in self.policies:
+            native = MLFLOW_JUDGES.get(policy.name)
+            if native and native.kind == "categorical" and policy.threshold is not None:
+                raise ValueError("Categorical scorers cannot use a numeric threshold")
             if policy.name != "response_length" and policy.threshold is not None and not 0 <= policy.threshold <= 1:
-                raise ValueError("Boolean scorer thresholds are pass rates between zero and one")
+                raise ValueError("Scorer thresholds must be between zero and one")
         return self
 
 

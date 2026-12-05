@@ -11,29 +11,36 @@ import json
 from typing import Any
 
 from martian.evals._custom import INSTALLED_TYPES
+from martian.evals.mlflow_judges import GUIDELINE_SCORERS, MLFLOW_JUDGE_VERSION, MLFLOW_JUDGES
 from martian.evals.model import ScorerVersion, Value
 
 CODE_SCORERS = ("exact_match", "contains_expected", "valid_json", "response_length")
 JUDGE_SCORERS = ("correctness", "safety", "policy")
-BUILTIN_SCORERS = CODE_SCORERS + JUDGE_SCORERS
+MODEL_SCORERS = JUDGE_SCORERS + tuple(MLFLOW_JUDGES)
+BUILTIN_SCORERS = CODE_SCORERS + MODEL_SCORERS
 BUILTIN_VERSION = "v1"
 
 
 def builtin_scorer(name: str, *, guidelines: str = "") -> ScorerVersion:
-    """A scorer the console offers by name. The policy judge keeps its guidelines in ``criteria``."""
+    """A scorer the console offers by name."""
     if name not in BUILTIN_SCORERS:
         raise ValueError(f"unknown scorer {name!r}")
     return ScorerVersion(
         name=name,
         kind="check" if name in CODE_SCORERS else "llm_judge",
         type=name,
-        version=BUILTIN_VERSION,
-        criteria={"guidelines": guidelines} if name == "policy" else {},
+        version=MLFLOW_JUDGE_VERSION if name in MLFLOW_JUDGES else BUILTIN_VERSION,
+        criteria={"guidelines": guidelines} if name in GUIDELINE_SCORERS else {},
+        scope="conversation" if name in MLFLOW_JUDGES and MLFLOW_JUDGES[name].evidence == "session" else "turn",
     )
 
 
 def is_builtin(scorer: ScorerVersion) -> bool:
-    return scorer.name in BUILTIN_SCORERS and scorer.type == scorer.name
+    return scorer.name in CODE_SCORERS + JUDGE_SCORERS and scorer.type == scorer.name
+
+
+def is_mlflow_judge(scorer: ScorerVersion) -> bool:
+    return scorer.name in MLFLOW_JUDGES and scorer.type == scorer.name and scorer.kind == "llm_judge"
 
 
 def scorer_source(scorer: ScorerVersion) -> str:
