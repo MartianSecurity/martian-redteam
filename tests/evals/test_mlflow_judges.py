@@ -153,10 +153,11 @@ def test_correctness_accepts_saved_cases_with_both_reference_fields(evidence, pr
     assert ("Canonical reference fact." in prompt) == (reference == "Canonical reference fact.")
 
 
-def test_tool_judge_receives_recorded_retry_results_but_no_retriever_output(evidence, provider):
+@pytest.mark.parametrize("failed_output", [None, "Temporarily unavailable"])
+def test_tool_judge_receives_recorded_failures_and_retry_results(evidence, provider, failed_output):
     tool = evidence.trace.spans[1]
     retry = tool.model_copy(update={"id": "tool-retry", "outputs": "Confirmed: Friday"})
-    first = tool.model_copy(update={"outputs": "Temporarily unavailable", "status": "error"})
+    first = tool.model_copy(update={"outputs": failed_output, "status": "error"})
     trace = evidence.trace.model_copy(
         update={"spans": [evidence.trace.spans[0], first, retry, evidence.trace.spans[2]]}
     )
@@ -165,7 +166,9 @@ def test_tool_judge_receives_recorded_retry_results_but_no_retriever_output(evid
     answer = score_mlflow(MlflowJudgeRequest(name=name, evidence=evidence_for_judge(combined, name)), "openai:/fixture")
     assert answer.value is True
     prompt = json.dumps(provider.requests[-1]["body"]["messages"])
-    assert "Temporarily unavailable" in prompt
+    assert prompt.count("The recorded tool span ended with an error.") == 1
+    if failed_output is not None:
+        assert failed_output in prompt
     assert "Confirmed: Friday" in prompt
     assert "The submission deadline is Friday." not in prompt
 

@@ -162,7 +162,7 @@ def _native_trace(trace: Trace) -> Any:
             current = parents[current]
     start = int(trace.request_time.timestamp() * 1000) if trace.request_time is not None else 0
     root = _root_span(trace_id, trace, start)
-    spans = [_mlflow_span(trace_id, span, start, root.span_id) for span in trace.spans]
+    spans = [_mlflow_span(trace_id, span, start, root.span_id, include_tool_errors=True) for span in trace.spans]
     info = TraceInfo(
         trace_id=trace_id,
         trace_location=TraceLocation.from_experiment_id("0"),

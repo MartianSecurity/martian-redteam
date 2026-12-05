@@ -519,7 +519,7 @@ async def launch_local_run(
     store: StoreDep,
     records: RecordsDep,
     worker: WorkerDep,
-    settings: JudgeSettingsDep,
+    settings: JudgeSettingsDep = None,
 ) -> EvalRunOut:
     run_id = run_id_for(body.request_id)
     if existing := await lookup_run(store, records, principal, run_id):
@@ -572,7 +572,7 @@ async def run_again(
     store: StoreDep,
     records: RecordsDep,
     worker: WorkerDep,
-    settings: JudgeSettingsDep,
+    settings: JudgeSettingsDep = None,
 ) -> EvalRunOut:
     original = await find_run(store, records, principal, run_id)
     again_id = run_id_for(body.request_id)

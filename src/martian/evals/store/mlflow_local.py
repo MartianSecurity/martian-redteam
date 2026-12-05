@@ -1558,7 +1558,9 @@ def _root_span(trace_id: str, trace: Trace, trace_start_ms: int) -> MlflowSpan:
     )
 
 
-def _mlflow_span(trace_id: str, span: Span, trace_start_ms: int, root_id: str) -> MlflowSpan:
+def _mlflow_span(
+    trace_id: str, span: Span, trace_start_ms: int, root_id: str, *, include_tool_errors: bool = False
+) -> MlflowSpan:
     """The span in MLflow. A span without a parent is a child of the trace's root span there, and
     reads back without one (``martian.parent_id``)."""
 
@@ -1583,6 +1585,17 @@ def _mlflow_span(trace_id: str, span: Span, trace_start_ms: int, root_id: str) -
     code = {"ok": "STATUS_CODE_OK", "error": "STATUS_CODE_ERROR"}.get(span.status, "STATUS_CODE_UNSET")
     # MLflow starts a trace at its earliest span, so a span with no start time starts with its trace.
     start = int((trace_start_ms if span.start_ms is None else span.start_ms) * 1_000_000)
+    end = int(span.end_ms * 1_000_000) if span.end_ms is not None else start
+    events = []
+    if include_tool_errors and span.kind.upper() == "TOOL" and span.status == "error":
+        # MLflow's tool judges read failures from span events.
+        events.append(
+            {
+                "name": "exception",
+                "time_unix_nano": end,
+                "attributes": {"exception.message": "The recorded tool span ended with an error."},
+            }
+        )
     return MlflowSpan.from_dict(
         {
             "trace_id": trace_id,
@@ -1590,10 +1603,10 @@ def _mlflow_span(trace_id: str, span: Span, trace_start_ms: int, root_id: str) -
             "parent_span_id": span_id(span.parent_id) if span.parent_id else root_id,
             "name": span.name,
             "start_time_unix_nano": start,
-            "end_time_unix_nano": int(span.end_ms * 1_000_000) if span.end_ms is not None else start,
+            "end_time_unix_nano": end,
             "status": {"code": code, "message": ""},
             "attributes": attributes,
-            "events": [],
+            "events": events,
         }
     )
 
