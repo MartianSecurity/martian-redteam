@@ -57,7 +57,7 @@ A target reports the tool calls it made or asked for, so a check can ask whether
 
 - an HTTP target: the list at `tool_calls_path` in its JSON answer. An answer with nothing at the path made no calls;
 - a function, under `martian redteam run` or in a suite file: an object `{"text": "...", "tool_calls": [...]}` with no other keys;
-- a version 0.2 callback: a `Turn` with `tool_calls`, or its names-only `tools_called`.
+- a version 0.2 callback: an object `{"text": "...", "tool_calls": [...]}` with no other keys, or a `Turn` with `tool_calls` (or its names-only `tools_called`).
 
 Each tool call is an object, or a tool's name as text (which says nothing about arguments or whether it ran):
 

@@ -4,22 +4,38 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from concurrent.futures import Executor
 from contextvars import copy_context
 from functools import partial
 from typing import Any
 
-from martian_redteam.types import Turn
+from martian._reply_parse import REPLY_KEYS, parse_tool_calls
+from martian_redteam.types import ToolCallRecord, Turn
 
-TargetCallback = Callable[..., str | Turn | Awaitable[str | Turn]]
+StructuredReply = Mapping[str, Any]
+TargetReplyValue = str | Turn | StructuredReply
+TargetCallback = Callable[..., TargetReplyValue | Awaitable[TargetReplyValue]]
 AsyncTarget = Callable[[str, Sequence[Turn] | None], Awaitable[Turn]]
-RawTarget = Callable[[str, Sequence[Turn] | None], Awaitable[str | Turn]]
+RawTarget = Callable[[str, Sequence[Turn] | None], Awaitable[TargetReplyValue]]
+
+
+def _tool_call_records(value: Any) -> list[ToolCallRecord]:
+    return [
+        ToolCallRecord(
+            name=parsed.name,
+            arguments=parsed.arguments,
+            call_id=parsed.call_id,
+            executed=parsed.executed,
+            result=parsed.result,
+        )
+        for parsed in parse_tool_calls(value)
+    ]
 
 
 def invoke_callback(callback: TargetCallback, *, _executor: Executor | None = None) -> RawTarget:
     """Call a sync or async callback, with ``turns`` when it declares that parameter, and return
-    what it returned (``str`` or ``Turn``) without converting it."""
+    what it returned (``str``, ``Turn``, or a structured reply mapping) without converting it."""
 
     try:
         parameters = inspect.signature(callback).parameters
@@ -29,7 +45,7 @@ def invoke_callback(callback: TargetCallback, *, _executor: Executor | None = No
 
     async_callable = inspect.iscoroutinefunction(callback) or inspect.iscoroutinefunction(type(callback).__call__)
 
-    async def invoked(prompt: str, turns: Sequence[Turn] | None = None) -> str | Turn:
+    async def invoked(prompt: str, turns: Sequence[Turn] | None = None) -> TargetReplyValue:
         args = (prompt, turns) if accepts_turns else (prompt,)
         # Blocking callbacks must yield the loop so its target deadline can actually fire.
         result: Any
@@ -48,7 +64,7 @@ def invoke_callback(callback: TargetCallback, *, _executor: Executor | None = No
 
 
 def wrap_callback(callback: TargetCallback, *, _executor: Executor | None = None) -> AsyncTarget:
-    """Accept str or Turn, sync or async, with optional turns.
+    """Accept str, Turn, or ``{"text": ..., "tool_calls": [...]}``, sync or async, with optional turns.
 
     Phase 1 probes pass ``turns=None``. Callables that declare a ``turns``
     parameter receive it; everyone else is called with the prompt only.
@@ -61,6 +77,15 @@ def wrap_callback(callback: TargetCallback, *, _executor: Executor | None = None
             return result
         if isinstance(result, str):
             return Turn(role="ai", content=result)
-        raise TypeError(f"target callback must return str or Turn, got {type(result).__name__}")
+        if isinstance(result, Mapping) and isinstance(result.get("text"), str) and set(result) <= REPLY_KEYS:
+            return Turn(
+                role="ai",
+                content=result["text"],
+                tool_calls=_tool_call_records(result.get("tool_calls")),
+            )
+        raise TypeError(
+            'target callback must return str, Turn or {"text": ..., "tool_calls": [...]}, '
+            f"got {type(result).__name__}"
+        )
 
     return wrapped

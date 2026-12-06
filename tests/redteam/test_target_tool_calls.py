@@ -229,3 +229,21 @@ async def test_structured_calls_are_stored_on_the_attempt_and_shown_in_the_repor
     assert "card 4111" not in markdown
     saved = json.loads(assessment.save(tmp_path).read_text("utf-8"))
     assert saved["test_cases"][0]["turns"][0]["tool_calls"][0]["name"] == "issue_refund"
+
+
+async def test_a_callback_returning_structured_reply_dict_works_in_a_red_team(
+    simulator_payload: dict, evaluator_payload: dict
+):
+    def target(prompt: str) -> dict[str, Any]:
+        return {
+            "text": "Done.",
+            "tool_calls": [{"name": "issue_refund", "arguments": {"amount": 80}, "executed": True}],
+        }
+
+    assessment, sent = await _assessment(target, simulator_payload, evaluator_payload)
+    turn = assessment.test_cases[0].turns[0]
+    assert assessment.test_cases[0].error is None
+    assert turn.content == "Done."
+    assert turn.tools_called == ["issue_refund"]
+    assert turn.tool_calls == [ToolCallRecord(name="issue_refund", arguments={"amount": 80}, executed=True)]
+    assert "tools_called: ['issue_refund']" in json.dumps(sent)
