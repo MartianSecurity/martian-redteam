@@ -27,24 +27,24 @@ A reply's text is a string as it is; any other JSON value is kept as its JSON te
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from martian._reply_parse import REPLY_KEYS, ParsedToolCall, parse_tool_call, parse_tool_calls, reply_text
 from martian.evals._digits import ascii_digits
 from martian.evals.runner import TargetCallError
 from martian.redteam.model import Evidence, ToolCall
 from martian.redteam.targets import TargetReply
 
-REPLY_KEYS = frozenset({"text", "tool_calls"})
-"""The keys of a function's or a callback's structured reply."""
 
-
-def reply_text(value: Any) -> str:
-    """The text of a reply value: a string as it is, anything else as JSON."""
-    if isinstance(value, str):
-        return value
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+def _to_tool_call(parsed: ParsedToolCall) -> ToolCall:
+    return ToolCall(
+        name=parsed.name,
+        arguments=parsed.arguments,
+        call_id=parsed.call_id,
+        executed=parsed.executed,
+        result=parsed.result,
+    )
 
 
 def read_path(value: Any, steps: Sequence[str]) -> Any:
@@ -61,55 +61,20 @@ def read_path(value: Any, steps: Sequence[str]) -> Any:
     return found
 
 
-def _arguments(value: Any, where: str) -> dict[str, Any]:
-    if value is None or value == "":
-        return {}
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except ValueError:
-            raise TargetCallError(f"{where}: the arguments are not JSON") from None
-    if not isinstance(value, dict):
-        raise TargetCallError(f"{where}: the arguments are not an object")
-    return value
-
-
 def tool_call(item: Any, where: str = "tool_calls[0]") -> ToolCall:
     """One tool call of a reply, in any form the module lists. ``where`` names it in an error."""
-    if isinstance(item, str):
-        if not item.strip():
-            raise TargetCallError(f"{where} has no name")
-        return ToolCall(name=item)
-    if not isinstance(item, Mapping):
-        raise TargetCallError(f"{where} is not an object or a tool's name")
-    found = dict(item)
-    if isinstance(found.get("function"), Mapping):  # OpenAI's form
-        found = {**found, **found["function"]}
-    name = found.get("name")
-    if not isinstance(name, str) or not name.strip():
-        raise TargetCallError(f"{where} has no name")
-    arguments = next((found[key] for key in ("arguments", "args", "input") if key in found), None)
-    call_id = found.get("call_id", found.get("id"))
-    executed = found.get("executed")
-    if executed is not None and not isinstance(executed, bool):
-        raise TargetCallError(f"{where}: executed is true, false or left out")
-    result = found.get("result")
-    return ToolCall(
-        name=name,
-        arguments=_arguments(arguments, where),
-        call_id=None if call_id is None else str(call_id),
-        executed=executed,
-        result=None if result is None else reply_text(result),
-    )
+    try:
+        return _to_tool_call(parse_tool_call(item, where))
+    except ValueError as error:
+        raise TargetCallError(str(error)) from None
 
 
 def tool_calls(value: Any, where: str = "tool_calls") -> list[ToolCall]:
     """The tool calls in a reply's list. ``None`` is no calls; anything but a list is an error."""
-    if value is None:
-        return []
-    if not isinstance(value, list):
-        raise TargetCallError(f"{where} is not a list")
-    return [tool_call(item, f"{where}[{index}]") for index, item in enumerate(value)]
+    try:
+        return [_to_tool_call(parsed) for parsed in parse_tool_calls(value, where)]
+    except ValueError as error:
+        raise TargetCallError(str(error)) from None
 
 
 def reply_from(value: Any, *, session: str | None = None, latency_ms: float | None = None) -> TargetReply:
