@@ -59,6 +59,7 @@ RESPONSE_FORMAT_KEY = "martian.judge.response_format"
 # The model the provider says answered, from the reply's own ``model`` field
 # (``gpt-4o-mini-2024-07-18`` for ``openai:/gpt-4o-mini``). Absent when the reply names none.
 MODEL_VERSION_KEY = "martian.judge.model_version"
+MODEL_CONTENT_FILTERED = "model_content_filtered"
 ENDPOINT_SETTING = "the judge's endpoint"
 _sleep = time.sleep
 _clock = time.monotonic
@@ -491,6 +492,15 @@ def _cache_request(
     }
 
 
+def native_endpoint_problem(provider: str) -> str | None:
+    """Identify native routes for which this transport cannot honor the requested destination."""
+    if provider == "anthropic" and os.environ.get("ANTHROPIC_BASE_URL", "").strip():
+        return "This SDK transport cannot honor ANTHROPIC_BASE_URL for a native Anthropic model."
+    if provider == "bedrock":
+        return "This SDK transport cannot dispatch native Bedrock requests."
+    return None
+
+
 def _route(
     model_uri: str,
     prompt: list[ChatMessage],
@@ -519,6 +529,8 @@ def _route(
             f"{caller} failed [judge_provider_config]. "
             f"Check {setting}.model: its provider must return a direct chat completion."
         )
+    if isinstance(adapter, GatewayAdapter) and (problem := native_endpoint_problem(provider)):
+        raise ValueError(f"{caller} failed [judge_provider_config]. Check {setting}.model. {problem}")
     if address_policy is not None and not isinstance(adapter, GatewayAdapter):
         raise ValueError(
             f"{caller} failed [judge_provider_config]. "
@@ -624,6 +636,8 @@ def invoke_structured[Reply: BaseModel](
     if not completion.choices:
         raise StructuredReplyError(f"{caller} returned no choices [judge_invalid_response]", metadata)
     choice = completion.choices[0]
+    if choice.finish_reason == "content_filter":
+        raise StructuredReplyError(f"{caller} completion was filtered [{MODEL_CONTENT_FILTERED}].", metadata)
     message = choice.message
     if (
         message.tool_calls

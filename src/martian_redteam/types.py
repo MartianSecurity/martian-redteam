@@ -44,6 +44,23 @@ class ToolCallRecord(BaseModel):
     result: str | None = None
 
 
+class ModelUsage(BaseModel):
+    """Reported token counts and cost. ``None`` where the caller could not establish usage."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+    cost_usd: float | None = Field(default=None, ge=0)
+
+    @field_validator("input_tokens", "output_tokens", "cost_usd", mode="before")
+    @classmethod
+    def _numeric(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("usage must be a number, not a boolean")
+        return value
+
+
 class Turn(BaseModel):
     """One conversation turn from the target or simulator. ``tool_calls`` are the turn's tool calls
     with their arguments; ``tools_called`` are their names, the older form, which a callback may
@@ -55,6 +72,9 @@ class Turn(BaseModel):
     content: str
     tools_called: list[str] = Field(default_factory=list)
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
+    blocked_upstream: bool = Field(default=False, strict=True, exclude=True)
+    usage: ModelUsage | None = Field(default=None, exclude=True)
+    """Callback metadata is consumed by the local SDK and omitted from legacy turn records."""
 
     @model_validator(mode="after")
     def _names(self) -> Turn:
@@ -246,16 +266,6 @@ class EvaluatorContext(BaseModel):
     vulnerability_type: str
     attack_method: str
     criteria: str | None = None
-
-
-class ModelUsage(BaseModel):
-    """What one model call used, as its provider reported it. ``None`` where it reported nothing."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    input_tokens: int | None = Field(default=None, ge=0)
-    output_tokens: int | None = Field(default=None, ge=0)
-    cost_usd: float | None = Field(default=None, ge=0)
 
 
 class SimulatorOutput(BaseModel):

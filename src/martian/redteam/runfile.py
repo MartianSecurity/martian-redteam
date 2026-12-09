@@ -125,6 +125,8 @@ class Target(_Model):
     """An HTTP target's conversation id in a header, or issued by the server."""
     tool_calls_path: str | None = Field(default=None, min_length=1)
     """Where an HTTP target's JSON answer lists the tool calls it made or asked for."""
+    response_metadata_path: str | None = Field(default=None, min_length=1)
+    """Where an HTTP target reports ``blocked_upstream`` and/or ``usage`` in its JSON answer."""
     trace_evidence: bool = False
     """Link the target's OTLP spans to the attempt for local post-run review."""
     mcp: McpTarget | None = None
@@ -146,6 +148,8 @@ class Target(_Model):
             raise ValueError("session applies to a url target")
         if self.tool_calls_path is not None and self.url is None:
             raise ValueError("tool_calls_path applies to a url target; an mcp target has its own")
+        if self.response_metadata_path is not None and self.url is None:
+            raise ValueError("response_metadata_path applies to a url target")
         if self.trace_evidence:
             if self.url is None:
                 raise ValueError("trace_evidence applies to an HTTP url target")
@@ -537,6 +541,8 @@ class Budget(_Model):
     """Tokens the attacker and judge calls reported, input and output together."""
     cost_usd: float | None = Field(default=None, gt=0, le=1_000_000)
     """What the model calls cost, when their provider's prices are known."""
+    include_target_usage: bool = False
+    """Meter the target's reported tokens and cost along with the SDK's model calls."""
     max_seconds: float | None = Field(default=None, gt=0, le=86_400)
     attempts_per_probe: int = Field(default=1, ge=1, le=100)
     max_concurrent: int = Field(default=2, ge=1, le=64)
@@ -785,6 +791,11 @@ class RunFile(_Model):
     def _consistent(self) -> RunFile:
         if not self.vulnerabilities and not self.frameworks:
             raise ValueError("list vulnerabilities, or select them with frameworks")
+        if self.budget.include_target_usage and self.budget.limits_model_spend:
+            if self.target.kind == "http" and not self.target.response_metadata_path:
+                raise ValueError("a target spend cap for an HTTP target requires target.response_metadata_path")
+            if self.target.kind == "mcp":
+                raise ValueError("target spend caps require a function or HTTP target that reports usage")
         if self.environment is not None and self.target.trace_evidence:
             raise ValueError("trace_evidence applies to a local HTTP target without an environment")
         from martian.redteam.methods.registry import MethodError, resolve

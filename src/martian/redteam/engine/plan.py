@@ -44,6 +44,10 @@ class PlannedProbe:
         """The configured method; one planned without it is the catalogue method ``attack`` names."""
         return self.method if self.method is not None else resolve(AttackSpec(name=self.attack.id))
 
+    @property
+    def has_judge_checks(self) -> bool:
+        return any(check.kind == "judge" for check in (*self.probe.checks, *self.probe.task_checks))
+
     def attempt_ids(self) -> list[str]:
         return [attempt_id(self.probe.id, number) for number in range(1, self.probe.planned_attempts + 1)]
 

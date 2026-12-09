@@ -6,6 +6,7 @@ real model or a Martian server."""
 import ipaddress
 import os
 import socket
+from contextlib import AsyncExitStack
 
 import pytest
 
@@ -19,6 +20,7 @@ from martian.redteam.engine import (
     connection_configured,
     select_service,
 )
+from martian.redteam.engine.runs import build_service
 from martian.redteam.runfile import RunFile
 from martian_redteam import PromptInjection, PromptLeakage, a_red_team
 from martian_redteam.types import EvaluatorContext, SimulatorContext
@@ -126,6 +128,16 @@ def run_file(**fields):
 
 def test_models_and_no_connection_run_locally():
     assert select_service(run_file(models={"attacker": ATTACKER, "judge": JUDGE}), {}) == "local"
+
+
+@pytest.mark.parametrize(
+    ("model", "hint"), [("anthropic:/fixture", "ANTHROPIC_BASE_URL"), ("bedrock:/fixture", "native Bedrock")]
+)
+async def test_local_run_rejects_an_unsupported_native_destination_before_dispatch(monkeypatch, model, hint):
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:9911")
+    async with AsyncExitStack() as stack:
+        with pytest.raises(ServiceSelectionError, match=hint):
+            build_service(run_file(models={"attacker": model, "judge": JUDGE}), stack, {})
 
 
 def test_no_models_and_a_connection_run_on_the_platform():

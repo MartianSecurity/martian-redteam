@@ -42,6 +42,7 @@ def target_from_run_file(
             TargetRef.model_validate(block.suite_target_fields()),
             session=block.session,
             tool_calls_path=block.tool_calls_path,
+            response_metadata_path=block.response_metadata_path,
             address_policy=address_policy,
             environ=environ,
         )

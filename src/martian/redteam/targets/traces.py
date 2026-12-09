@@ -249,7 +249,7 @@ class TracedTarget:
         since = datetime.now(UTC)
         started = time.monotonic()
         reply = await self._target.send(message, session=session)
-        if reply.session is None:
+        if reply.session is None or reply.blocked_upstream:
             return reply
         if self._settle:
             await asyncio.sleep(max(0.0, self._settle - (time.monotonic() - started)))

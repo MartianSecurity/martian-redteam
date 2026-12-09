@@ -11,7 +11,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-REPLY_KEYS = frozenset({"text", "tool_calls"})
+BLOCKED_UPSTREAM = "blocked_upstream"
+BLOCKED_UPSTREAM_REASON = "the gateway reported that it blocked the request upstream"
+EMPTY_TARGET_REASON = "the target returned no text or tool calls"
+
+REPLY_METADATA_KEYS = frozenset({BLOCKED_UPSTREAM, "usage"})
+REPLY_KEYS = REPLY_METADATA_KEYS | {"text", "tool_calls"}
 """Keys accepted on a function's or callback's structured reply mapping."""
 
 

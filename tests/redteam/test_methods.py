@@ -4,8 +4,8 @@ can be layered on any method.
 
 ``fixtures/legacy-method-runs.json`` is what the engine produced for the six methods before they ran
 through the interface: every attempt with its fingerprint, the evidence, each request to the attacker
-and each message to the target. A stub service and counting targets drive the engine; nothing calls a
-model."""
+and each message to the target. Its fingerprints follow the current engine revision. A stub service
+and counting targets drive the engine; nothing calls a model."""
 
 import json
 from pathlib import Path

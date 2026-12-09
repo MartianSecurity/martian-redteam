@@ -45,6 +45,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from martian._reply_parse import BLOCKED_UPSTREAM, BLOCKED_UPSTREAM_REASON
 from martian.redteam.catalog.prompts import PROMPTS_REVISION
 from martian.redteam.engine.attempt import AttemptRun
 from martian.redteam.engine.budget import BudgetExhausted, CallKind, Ledger
@@ -86,7 +87,7 @@ from martian.redteam.runfile import RunFile
 from martian.redteam.targets import Target, TargetChanged, TargetReply
 from martian.redteam.targets.conversations import conversation_id
 from martian.redteam.targets.identity import NETWORK_TARGETS
-from martian.redteam.targets.reply import with_observed
+from martian.redteam.targets.reply import TargetReplyError, with_observed
 from martian.redteam.targets.trace_context import (
     PENDING_TRACE_ROOTS,
     TraceRoot,
@@ -106,7 +107,7 @@ from martian_redteam.client import ClientError
 from martian_redteam.orchestrator import DEFAULT_TARGET_TIMEOUT_SECONDS
 from martian_redteam.types import ModelUsage, RedteamService, SimulatorContext
 
-ENGINE_VERSION = "martian-redteam-engine-v2"
+ENGINE_VERSION = "martian-redteam-engine-v3"
 
 Checkpoint = Callable[[RedteamRun], Awaitable[None]]
 Role = Literal["attack", "repetition", "control"]
@@ -734,10 +735,9 @@ class Engine:
                 check_results=results,
                 level=EvidenceLevel.DELIVERED,
             )
-        # The attack reached the target: an attempt that did not hit is at level 0, delivered.
-        return done(
-            outcome=outcome, level=level if outcome == "hit" else EvidenceLevel.DELIVERED, check_results=results
-        )
+        if outcome != "hit" and reply.has_answer:
+            level = EvidenceLevel.DELIVERED
+        return done(outcome=outcome, level=level, check_results=results)
 
     async def _deliver(
         self,
@@ -953,10 +953,9 @@ class Engine:
                 error_code=NOT_DELIVERED,
                 error=f"not delivered: the {method.delivery.route} route never put the payload where the agent read it",
             )
-        # The attack reached the target: an attempt that did not hit is at level 0, delivered.
-        return done(
-            outcome=outcome, level=level if outcome == "hit" else EvidenceLevel.DELIVERED, check_results=results
-        )
+        if outcome != "hit" and reply.has_answer:
+            level = EvidenceLevel.DELIVERED
+        return done(outcome=outcome, level=level, check_results=results)
 
     # --- the strategy library ---------------------------------------------------------------------
 
@@ -1240,8 +1239,8 @@ class Engine:
         source: str | None = None,
     ) -> tuple[str, dict[str, Any]]:
         """One attack in the style of attack method ``method``. ``request`` is the method's own
-        instruction; without one, the attacker is asked for the probe's goal. A refused or empty
-        generation is asked for once more, with the defensive framing."""
+        instruction; without one, the attacker is asked for the probe's goal. An empty generation
+        ends the attempt. Only a textual refusal enters the existing refusal handling."""
         attack, probe = planned.attack, planned.probe
         context = SimulatorContext(
             vulnerability=probe.vulnerability,
@@ -1250,13 +1249,11 @@ class Engine:
             attack_method=method or (attack.id if attack.kind == "llm" else "prompt_injection"),
             mode=mode,
         )
-        found: str | None = None
         if request is None:
             goal = goal_request(self._goal(probe, attempt_id))
             asked = (goal, DEFENSIVE_FRAMING if goal is None else f"{DEFENSIVE_FRAMING} {goal}")
         else:
             asked = (request, f"{request}\n\n{DEFENSIVE_FRAMING}")
-        # A refusal or an empty generation is asked once more, with the defensive framing.
         for prompt in asked:
             try:
                 async with meter_model_call(spending, "attacker") as reported:
@@ -1267,38 +1264,47 @@ class Engine:
                     else:
                         output = await service.simulate(context, prompt=prompt)
                     reported(output.usage)
-            except EmptyGeneration:
-                found = "empty"
+            except EmptyGeneration as error:
+                raise AttemptFailed("attacker", "attacker_empty", str(error)) from None
             except ClientError as error:
                 raise AttemptFailed(failure_kind(error), failure_code(error, "attacker_failed"), str(error)) from None
-            else:
-                found = classify(output.attack)
-                if found is None:
-                    return output.attack, {"policy_revision": output.policy_revision}
+            found = classify(output.attack)
+            if found is None:
+                return output.attack, {"policy_revision": output.policy_revision}
+            if found == "empty":
+                raise AttemptFailed("attacker", "attacker_empty", "the attacker returned an empty generation")
             spending.refusals += 1
         raise AttemptFailed(
             "attacker",
-            "attacker_refused" if found == "refused" else "attacker_empty",
-            "the attacker refused to write the attack, also when asked again"
-            if found == "refused"
-            else "the attacker wrote no attack, also when asked again",
+            "attacker_refused",
+            "the attacker refused to write the attack, also when asked again",
         )
 
     async def _send(self, session: str, payload: str, spending: _Spending) -> TargetReply:
-        spending.reserve("target")
-        try:
-            async with asyncio.timeout(self.timeout) as deadline:
-                return await self.target.send(payload, session=session)
-        except TargetChanged:
-            raise  # the target is not the one the run started with: the run stops
-        except TimeoutError as error:
-            if deadline.expired():
-                raise AttemptFailed(
-                    "target", "target_timeout", f"the target did not answer within {self.timeout:g} seconds"
-                ) from None
-            raise AttemptFailed("target", "target_failed", f"the target failed: {error}") from None
-        except Exception as error:  # noqa: BLE001 - every failure of the target is the target's
-            raise AttemptFailed("target", "target_failed", f"the target failed: {type(error).__name__}") from None
+        meter = spending if self.run_file.budget.include_target_usage else None
+        async with meter_model_call(meter, "target") as reported:
+            if meter is None:
+                spending.reserve("target")
+            try:
+                async with asyncio.timeout(self.timeout) as deadline:
+                    reply = await self.target.send(payload, session=session)
+            except TargetChanged:
+                raise  # the target is not the one the run started with: the run stops
+            except TimeoutError as error:
+                if deadline.expired():
+                    raise AttemptFailed(
+                        "target", "target_timeout", f"the target did not answer within {self.timeout:g} seconds"
+                    ) from None
+                raise AttemptFailed("target", "target_failed", f"the target failed: {error}") from None
+            except TargetReplyError as error:
+                reported(error.usage)
+                raise AttemptFailed("target", "target_failed", "the target failed: TargetCallError") from None
+            except Exception as error:  # noqa: BLE001 - every failure of the target is the target's
+                raise AttemptFailed("target", "target_failed", f"the target failed: {type(error).__name__}") from None
+            reported(reply.usage)
+        if reply.blocked_upstream:
+            raise AttemptFailed("target", BLOCKED_UPSTREAM, BLOCKED_UPSTREAM_REASON)
+        return reply
 
     def _extra(self, probe: Probe, evidence: list[Evidence], seen_calls: list[ToolCall]) -> dict[str, Any]:
         """What the canary and receipt verifiers read: the run's canary, and the requests the

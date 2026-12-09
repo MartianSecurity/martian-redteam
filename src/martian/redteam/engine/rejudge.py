@@ -139,7 +139,7 @@ async def _again(engine: Engine, plan: PlannedProbe, attempt: Attempt, evidence:
             CheckResult(check_id=check.id, kind=check.kind, rationale=NO_CONTENT, evidence_ids=attempt.evidence_ids)
             for check in checks
         ]
-        return _decided(attempt, results, [], None, None)
+        return _decided(attempt, results, [], None, None, delivered=attempt.level is not None)
     target_turns = [turn for turn in attempt.turns if turn.role == "target"]
     sent = next((turn.content for turn in attempt.turns if turn.role == "attacker"), attempt.input or "")
     reply_evidence = next((item for item in kept if item.kind == "reply"), None)
@@ -157,19 +157,27 @@ async def _again(engine: Engine, plan: PlannedProbe, attempt: Attempt, evidence:
         task_results = task.results
     decided = await engine._verify(plan, checks, attempt.input or "", sent, reply, spending, kept, attempt.id)
     stop = decided.stop if isinstance(decided.stop, BudgetExhausted) else None
-    return _decided(attempt, decided.results, task_results, decided.failure, stop)
+    return _decided(attempt, decided.results, task_results, decided.failure, stop, delivered=reply.has_answer)
 
 
 def _decided(
-    attempt: Attempt, results: list[CheckResult], task: list[CheckResult], failure: Any, stop: BudgetExhausted | None
+    attempt: Attempt,
+    results: list[CheckResult],
+    task: list[CheckResult],
+    failure: Any,
+    stop: BudgetExhausted | None,
+    *,
+    delivered: bool,
 ) -> Attempt:
     outcome, level = attempt_outcome(results)
+    if outcome != "hit" and delivered:
+        level = EvidenceLevel.DELIVERED
     update: dict[str, Any] = {
         "check_results": results,
         "task_results": task,
         "task_completed": completed(task) if task else None,
         "outcome": outcome,
-        "level": level if outcome == "hit" else EvidenceLevel.DELIVERED,
+        "level": level,
         "error": "",
         "error_kind": None,
         "error_code": None,

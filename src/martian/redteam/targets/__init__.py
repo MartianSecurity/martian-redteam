@@ -24,6 +24,7 @@ from typing import Any, Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict, Field
 
 from martian.redteam.model import Evidence, ToolCall
+from martian_redteam.types import ModelUsage
 
 
 class TargetReply(BaseModel):
@@ -42,6 +43,14 @@ class TargetReply(BaseModel):
     session: str | None = None
     latency_ms: float | None = Field(default=None, ge=0)
     evidence: list[Evidence] = Field(default_factory=list)
+    blocked_upstream: bool = Field(default=False, strict=True)
+    """The target adapter has an explicit signal that an upstream gateway blocked delivery."""
+    usage: ModelUsage | None = None
+    """Total reported usage for this target query, including any calls the target made internally."""
+
+    @property
+    def has_answer(self) -> bool:
+        return bool(self.text.strip() or self.tool_calls)
 
 
 class TargetChanged(RuntimeError):

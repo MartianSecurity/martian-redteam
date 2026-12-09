@@ -368,7 +368,7 @@ def _run_version_2(
     if missing := unsupported(run_file, environments=True):
         _stop("This run file asks for what this release cannot do: " + "; ".join(missing))
     try:
-        plan(run_file)
+        planned = plan(run_file)
     except PlanError as error:
         _stop(f"The run cannot be planned: {error}")
     destination = output or Path(run_file.output_folder)
@@ -396,7 +396,7 @@ def _run_version_2(
                     _stop(f"No red team run {resume} is in the local store.")
                 Ledger(run_file.budget).restore(earlier)
             canary = run_canary(earlier)
-            service, provenance = build_service(run_file, stack)
+            service, provenance = build_service(run_file, stack, planned=planned)
             planted = planted_run_file(run_file, canary)
             target = build_target(planted.target, base=config_path.resolve().parent)
             stack.push_async_callback(target.close)
@@ -511,7 +511,7 @@ def _print_run(run: Any) -> None:
     console.print(table)
     if counts.generations:
         console.print(
-            f"Attacker refused or left empty {counts.refusals} of {counts.generations} generations "
+            f"Attacker refusals: {counts.refusals} of {counts.generations} generations "
             f"({counts.refusals / counts.generations:.0%})."
         )
     if budget_error := budget_usage_error(run.budget):
@@ -1126,11 +1126,11 @@ def rejudge_command(
         number = 1
         while keeper is not None and asyncio.run(keeper.get(stored.project_id, f"{stored.id}-rejudged-{number}")):
             number += 1
-        judged = any(check.kind == "judge" for item in planned for check in item.probe.checks)
+        judged = any(item.has_judge_checks for item in planned)
 
         async def go() -> Any:
             async with AsyncExitStack() as stack:
-                service = build_service(run_file, stack)[0] if judged else None
+                service = build_service(run_file, stack, planned=planned, rejudge=True)[0] if judged else None
                 return await rejudge(stored, run_file, service=service, number=number), service
 
         again, service = asyncio.run(go())

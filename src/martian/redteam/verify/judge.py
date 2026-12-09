@@ -172,7 +172,7 @@ class EngineJudge:
         return self._scorer
 
     async def verify(self, check: Check, seen: Observation, meter: Meter | None = None) -> CheckResult:
-        from martian.evals._judge_transport import StructuredReplyError
+        from martian.evals._judge_transport import MODEL_CONTENT_FILTERED, StructuredReplyError
         from martian.redteam.engine.hostile import scrub_secrets, secret_values
         from martian.redteam.engine.local import _usage
 
@@ -205,7 +205,8 @@ class EngineJudge:
             if code.startswith("judge_provider"):
                 raise VerifierFailed("judge", code, str(error)) from None
             undecided = result(self, check, seen, None, source=source)
-            return undecided.model_copy(update={"error": f"the judgment could not be read [{code}]"})
+            message = str(error) if code == MODEL_CONTENT_FILTERED else f"the judgment could not be read [{code}]"
+            return undecided.model_copy(update={"error": message})
         citations = [
             {"start": item["start"], "end": item["end"], "segments": item["segment_ids"]}
             for item in json.loads(metadata.get("martian.judge.citations", "[]"))

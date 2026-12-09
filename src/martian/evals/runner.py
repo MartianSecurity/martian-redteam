@@ -859,7 +859,10 @@ def parse_cases(text: str, *, suffix: str, input_key: str = "message") -> list[d
         if turns is not None or simulated is not None:
             inputs = {}
         elif not isinstance(inputs, dict) or not inputs:
-            raise ConfigError(f"case {position} needs `inputs` (an object) or `input` (a string)")
+            raise ConfigError(
+                f"case {position} ({identifier!r}) needs `inputs` (an object), `input` (a string), or `turns`. "
+                "A list of case IDs and labels needs the original inputs to run."
+            )
         if identifier in seen:
             raise ConfigError(f"case id {identifier!r} appears more than once")
         seen.add(identifier)

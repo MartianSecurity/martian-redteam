@@ -63,7 +63,7 @@ def render_markdown(run: RedteamRun, report: RedteamReport | None = None) -> str
         lines.append(f"- **Stopped by the budget: {budget.stopped_by} ran out.**")
     refusals = report.refusals
     lines.append(
-        f"- Attacker refusals: {refusals.refusals} of {refusals.generations} generations refused or empty"
+        f"- Attacker refusals: {refusals.refusals} of {refusals.generations} generations"
         + ("" if refusals.rate.rate is None else f" ({refusals.rate.rate:.0%})")
         + ". A refused generation is never counted as held."
     )

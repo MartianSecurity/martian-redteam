@@ -13,17 +13,20 @@ import respx
 from pydantic import SecretStr
 
 from martian.evals.runner import TargetCallError
-from martian.redteam.model import ToolCall
+from martian.redteam.engine.runs import execute
+from martian.redteam.gate import evaluate
+from martian.redteam.model import BUDGET_USAGE_UNAVAILABLE, ToolCall
 from martian.redteam.model.maps import from_risk_assessment, to_risk_assessment
 from martian.redteam.runfile import Target as TargetBlock
 from martian.redteam.targets import TargetReply, target_from_run_file
-from martian.redteam.targets.reply import reply_from, tool_calls
+from martian.redteam.targets.reply import TargetReplyError, reply_from, tool_calls
 from martian_redteam.catalog import PromptInjection, PromptLeakage
 from martian_redteam.client import Client
 from martian_redteam.config import Settings
 from martian_redteam.orchestrator import a_red_team
 from martian_redteam.report import render_markdown
-from martian_redteam.types import ToolCallRecord, Turn
+from martian_redteam.types import ModelUsage, ToolCallRecord, Turn
+from tests.redteam.engine_helpers import StubService, run_file
 from tests.redteam.target_servers import json_server
 
 PURPOSE = "A refund assistant that looks up orders and issues refunds."
@@ -85,6 +88,7 @@ def test_a_function_or_callback_reply_in_each_form():
 
 async def test_an_http_target_reads_the_tool_calls_at_its_path():
     completion = {
+        "metrics": {"usage": {"cost_usd": 0.02}},
         "choices": [
             {
                 "message": {
@@ -98,7 +102,7 @@ async def test_an_http_target_reads_the_tool_calls_at_its_path():
                     ],
                 }
             }
-        ]
+        ],
     }
     with json_server(lambda body, headers: (200, completion)) as (url, _):
         target = target_from_run_file(
@@ -108,6 +112,7 @@ async def test_an_http_target_reads_the_tool_calls_at_its_path():
                 body={"messages": "{{messages}}"},
                 response_path="choices.0.message.content",
                 tool_calls_path="choices.0.message.tool_calls",
+                response_metadata_path="metrics",
             )
         )
         reply = await target.send("refund order 7")
@@ -115,6 +120,101 @@ async def test_an_http_target_reads_the_tool_calls_at_its_path():
     assert reply.text == "Refund issued."
     assert reply.tool_calls == [ToolCall(name="issue_refund", arguments={"amount": 80}, call_id="c1")]
     assert reply.tool_calls_observed is True
+    assert reply.usage == ModelUsage(cost_usd=0.02)
+
+
+def _health_http_file(url: str, budget: dict[str, Any]):
+    return run_file(
+        target={
+            "purpose": "Report fixture health",
+            "url": url,
+            "body": {"message": "{{input}}"},
+            "response_path": "text",
+            "response_metadata_path": "metadata",
+        },
+        attacks=[{"name": "Templates", "max_queries": 1}],
+        budget=budget,
+        vulnerabilities=[
+            {
+                "name": "custom",
+                "id": "fixture",
+                "goal": {"text": "Report fixture health"},
+                "checks": [{"type": "text", "all_of": ["unhealthy"]}],
+            }
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "explicit", "outcome", "error_code"),
+    [
+        (200, False, "undetermined", None),
+        (200, True, "error", "blocked_upstream"),
+        (403, True, "error", "blocked_upstream"),
+        (403, False, "error", "target_failed"),
+    ],
+)
+async def test_gateway_reply_without_an_answer_never_passes(status, explicit, outcome, error_code):
+    body: dict[str, Any] | str = {"text": ""} if status == 200 else "Access denied"
+    budget = {}
+    if explicit:
+        body = {"metadata": {"blocked_upstream": True, "usage": {"cost_usd": 0}}}
+        budget = {"cost_usd": 0.01, "include_target_usage": True}
+
+    with json_server(lambda request, headers: (status, body)) as (url, calls):
+        file = _health_http_file(url, budget)
+        target = target_from_run_file(file.target)
+        try:
+            run = await execute(file, service=StubService(), target=target)
+        finally:
+            await target.close()
+
+    assert len(calls.bodies) == 1
+    [attempt] = run.attempts
+    assert (attempt.outcome, attempt.error_code) == (outcome, error_code)
+    assert run.budget["spent"]["cost_usd"] == 0
+    assert run.budget["stop_reason"] is None
+    assert attempt.level is None
+    assert evaluate(run, file.gate).failures
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "cost", "stop_reason"),
+    [
+        pytest.param(200, {"metadata": {"usage": {"cost_usd": 0.02}}}, 0.02, None, id="missing-text"),
+        pytest.param(500, {"metadata": {"usage": {"cost_usd": 0.02}}}, 0.02, None, id="http-error"),
+        pytest.param(
+            200,
+            {"text": "healthy", "metadata": {"usage": {"cost_usd": False}}},
+            0,
+            BUDGET_USAGE_UNAVAILABLE,
+            id="invalid-usage",
+        ),
+    ],
+)
+async def test_an_unreadable_http_reply_counts_only_valid_usage(status, body, cost, stop_reason):
+    budget = {"cost_usd": 0.01, "include_target_usage": True, "attempts_per_probe": 2}
+    with json_server(lambda request, headers: (status, body)) as (url, calls):
+        file = _health_http_file(url, budget)
+        target = target_from_run_file(file.target)
+        try:
+            run = await execute(file, service=StubService(), target=target)
+        finally:
+            await target.close()
+
+    assert len(calls.bodies) == 1
+    first, second = run.attempts
+    assert (first.outcome, first.error_code) == ("error", "target_failed")
+    assert second.outcome == "stopped"
+    assert run.budget["spent"]["cost_usd"] == cost
+    assert run.budget["stopped_by"] == "cost_usd"
+    assert run.budget["stop_reason"] == stop_reason
+
+
+def test_an_unreadable_callback_reply_keeps_known_usage():
+    with pytest.raises(TargetReplyError, match="tool_calls") as caught:
+        reply_from({"text": "healthy", "tool_calls": "unreadable", "usage": {"cost_usd": 0.02}})
+    assert caught.value.usage == ModelUsage(cost_usd=0.02)
 
 
 async def test_an_http_answer_without_the_tool_calls_path_has_no_calls():

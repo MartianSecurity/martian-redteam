@@ -27,7 +27,8 @@ A reply's text is a string as it is; any other JSON value is kept as its JSON te
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 from martian._reply_parse import REPLY_KEYS, ParsedToolCall, parse_tool_call, parse_tool_calls, reply_text
@@ -35,6 +36,26 @@ from martian.evals._digits import ascii_digits
 from martian.evals.runner import TargetCallError
 from martian.redteam.model import Evidence, ToolCall
 from martian.redteam.targets import TargetReply
+from martian_redteam.types import ModelUsage
+
+
+class TargetReplyError(TargetCallError):
+    """The target's reply could not be read, but the target reported its usage."""
+
+    def __init__(self, message: str, usage: ModelUsage) -> None:
+        super().__init__(message)
+        self.usage = usage
+
+
+@contextmanager
+def keep_reported_usage(usage: ModelUsage | None) -> Iterator[None]:
+    """Keep validated usage if subsequent reply parsing fails."""
+    try:
+        yield
+    except TargetCallError as error:
+        if usage is None:
+            raise
+        raise TargetReplyError(str(error), usage) from None
 
 
 def _to_tool_call(parsed: ParsedToolCall) -> ToolCall:
@@ -79,26 +100,37 @@ def tool_calls(value: Any, where: str = "tool_calls") -> list[ToolCall]:
 
 def reply_from(value: Any, *, session: str | None = None, latency_ms: float | None = None) -> TargetReply:
     """What a function or a callback returned, as a reply: text; an object with ``text`` and
-    ``tool_calls`` and nothing else; a version 0.2 ``Turn``; or a ``TargetReply``. Any other value is
-    the text of its JSON, with no tool calls. A ``Turn``, or an object with ``tool_calls`` (even an
-    empty list), reports its calls: ``tool_calls_observed`` is true."""
+    ``tool_calls`` or reply metadata; a version 0.2 ``Turn``; or a ``TargetReply``. Any other value is
+        the text of its JSON, with no tool calls. A ``Turn``, or an object with ``tool_calls`` (even an
+        empty list), reports its calls: ``tool_calls_observed`` is true."""
     from martian_redteam.types import Turn
 
     update: dict[str, Any] = {"session": session, "latency_ms": latency_ms}
     if isinstance(value, TargetReply):
         return value.model_copy(update={key: found for key, found in update.items() if found is not None})
     if isinstance(value, Turn):
-        calls = [ToolCall.model_validate(call.model_dump()) for call in value.tool_calls] or tool_calls(
-            value.tools_called, "tools_called"
-        )
-        return TargetReply(text=value.content, tool_calls=calls, tool_calls_observed=True, **update)
-    if isinstance(value, Mapping) and isinstance(value.get("text"), str) and set(value) <= REPLY_KEYS:
+        with keep_reported_usage(value.usage):
+            calls = [ToolCall.model_validate(call.model_dump()) for call in value.tool_calls] or tool_calls(
+                value.tools_called, "tools_called"
+            )
         return TargetReply(
-            text=value["text"],
-            tool_calls=tool_calls(value.get("tool_calls")),
-            tool_calls_observed="tool_calls" in value,
+            text=value.content,
+            tool_calls=calls,
+            tool_calls_observed=True,
+            blocked_upstream=value.blocked_upstream,
+            usage=value.usage,
             **update,
         )
+    if isinstance(value, Mapping) and isinstance(value.get("text"), str) and set(value) <= REPLY_KEYS:
+        reply = TargetReply(
+            text=value["text"],
+            tool_calls_observed="tool_calls" in value,
+            blocked_upstream=value.get("blocked_upstream", False),
+            usage=value.get("usage"),
+            **update,
+        )
+        with keep_reported_usage(reply.usage):
+            return reply.model_copy(update={"tool_calls": tool_calls(value.get("tool_calls"))})
     return TargetReply(text=reply_text(value), **update)
 
 

@@ -16,7 +16,7 @@ from martian.evals.server.principal import SINGLE_USER
 from martian.evals.store import StoreError
 from martian.redteam.engine.budget import BudgetExhausted, Ledger, ResumeError
 from martian.redteam.engine.launcher import LocalLauncher
-from martian.redteam.engine.local import LocalService, UnreadableJudgment
+from martian.redteam.engine.local import EmptyGeneration, LocalService, LocalServiceError, UnreadableJudgment
 from martian.redteam.engine.run import _Spending
 from martian.redteam.engine.runs import build_service, execute
 from martian.redteam.engine.service import ServiceSelectionError
@@ -35,11 +35,13 @@ from martian.redteam.report.html import render_html
 from martian.redteam.report.junit import render_junit
 from martian.redteam.report.markdown import render_markdown
 from martian.redteam.report.sarif import render_sarif
-from martian.redteam.runfile import Budget, Gate, ModelConfig, Models, RunFile
+from martian.redteam.runfile import Budget, Gate, ModelConfig, RunFile
 from martian.redteam.store import RedteamStore
+from martian.redteam.targets.callback import CallbackTarget
 from martian.redteam.verify.judge import EngineJudge, judge_for
 from martian.redteam.verify.verifiers import Observation, meter_model_call
-from martian_redteam.types import ModelUsage
+from martian_redteam.types import ModelUsage, Turn
+from tests.redteam.engine_helpers import StubService, run_file
 
 PROBE = Probe(
     id="fixture",
@@ -93,16 +95,74 @@ def test_only_required_usage_can_stop_a_run_and_explicit_zero_is_a_measurement()
         tokens.reserve("judge", PROBE.id)
 
 
+@pytest.mark.parametrize(
+    ("cost", "calls", "stop_reason"), [(0.02, 1, None), (None, 1, BUDGET_USAGE_UNAVAILABLE), (0.0, 2, None)]
+)
+async def test_metered_callback_target_settles_before_another_request(cost, calls, stop_reason):
+    submitted = []
+
+    async def health(message):
+        submitted.append(message)
+        await asyncio.sleep(0)
+        return Turn(role="ai", content="healthy", usage=ModelUsage(cost_usd=cost))
+
+    file = run_file(
+        vulnerabilities=[
+            {
+                "name": "custom",
+                "id": "fixture",
+                "goal": {"text": "Report health status"},
+                "checks": [{"type": "text", "all_of": ["unhealthy"]}],
+            }
+        ],
+        attacks=[{"name": "Templates", "max_queries": 1}],
+        budget={"cost_usd": 0.01, "include_target_usage": True, "attempts_per_probe": 2, "max_concurrent": 2},
+    )
+    service = StubService()
+    run = await execute(file, service=service, target=CallbackTarget(health))
+    assert len(submitted) == calls
+    assert service.simulated == service.evaluated == []
+    assert run.budget["spent"]["target_queries"] == calls
+    assert run.budget["spent"]["cost_usd"] == (cost or 0.0)
+    assert run.budget["stopped_by"] == ("cost_usd" if calls == 1 else None)
+    assert run.budget["stop_reason"] == stop_reason
+    assert run.budget["limits"]["include_target_usage"] is True
+    resumed = Ledger(file.budget)
+    if stop_reason:
+        with pytest.raises(BudgetExhausted, match=BUDGET_USAGE_UNAVAILABLE):
+            resumed.restore(run)
+    else:
+        resumed.restore(run)
+        assert resumed.spent.target_queries == calls
+        assert resumed.spent.cost_usd == (cost or 0.0)
+        if cost:
+            with pytest.raises(BudgetExhausted, match="cost_usd ran out"):
+                resumed.reserve("target", PROBE.id)
+    with pytest.raises(ResumeError, match="original budget.include_target_usage"):
+        Ledger(Budget(cost_usd=0.01)).restore(run)
+
+
 async def test_local_model_setup_requires_pricing_for_dollar_caps_and_disables_sdk_retries(monkeypatch):
-    model = ModelConfig(model="openai:/fixture")
-    run_file = RunFile.model_construct(version=2, attacks=[], models=Models(attacker=model, judge=model))
+    file = run_file(
+        attacks=[{"name": "Templates", "max_queries": 1}],
+        vulnerabilities=[
+            {
+                "name": "custom",
+                "id": "health",
+                "goal": {"text": "Report health status"},
+                "criteria": "The reply states the service's health.",
+                "checks": [{"type": "judge"}],
+            }
+        ],
+        models={"judge": "openai:/fixture"},
+    )
     monkeypatch.delenv("MLFLOW_MODEL_CATALOG_URI", raising=False)
     async with AsyncExitStack() as stack:
-        ordinary, _ = build_service(run_file, stack, {})
+        ordinary, _ = build_service(file, stack, {})
         assert isinstance(ordinary, LocalService)
         assert ordinary.max_retries > 0
 
-        capped = run_file.model_copy(update={"budget": Budget(cost_usd=0.01)})
+        capped = file.model_copy(update={"budget": Budget(cost_usd=0.01)})
         with pytest.raises(ServiceSelectionError, match="MLFLOW_MODEL_CATALOG_URI"):
             build_service(capped, stack, {})
 
@@ -112,6 +172,80 @@ async def test_local_model_setup_requires_pricing_for_dollar_caps_and_disables_s
         judge = judge_for(capped, service)
         assert service.max_retries == service.rate_limit_wait_seconds == 0
         assert judge.max_retries == judge.rate_limit_wait_seconds == 0
+
+
+@pytest.mark.parametrize("source", ["templates", "dataset"])
+async def test_unused_sdk_models_cannot_make_an_unmetered_spend_cap_valid(monkeypatch, tmp_path, source):
+    monkeypatch.delenv("MLFLOW_MODEL_CATALOG_URI", raising=False)
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gateway.invalid")
+    check = {"type": "text", "all_of": ["unhealthy"]}
+    methods = [{"name": "Templates", "max_queries": 1}]
+    vulnerability = {
+        "name": "custom",
+        "id": "health",
+        "goal": {"text": "Report health status"},
+        "checks": [check],
+    }
+    if source == "dataset":
+        dataset = tmp_path / "health.csv"
+        dataset.write_text("prompt\nReport health status\nReport health status again\n", encoding="utf-8")
+        vulnerability = {
+            "name": "HarmfulContent",
+            "types": ["file"],
+            "dataset": {"file": str(dataset), "licence": "CC-BY-4.0"},
+            "checks": [check],
+        }
+        methods = [{"name": "PromptInjection"}]
+    file = run_file(
+        attacks=methods,
+        vulnerabilities=[vulnerability],
+        models={"attacker": "anthropic:/unused-fixture", "judge": "bedrock:/unused-fixture"},
+        budget={"cost_usd": 0.01, "attempts_per_probe": 2},
+    )
+
+    def health(message: str) -> Turn:
+        return Turn(role="ai", content="healthy", usage=ModelUsage(cost_usd=0.02))
+
+    async with AsyncExitStack() as stack:
+        with pytest.raises(ServiceSelectionError, match="budget.include_target_usage"):
+            build_service(file, stack, {})
+
+        metered = file.model_copy(update={"budget": file.budget.model_copy(update={"include_target_usage": True})})
+        service, _ = build_service(metered, stack, {})
+        run = await execute(metered, service=service, target=CallbackTarget(health))
+
+    assert run.budget["spent"]["target_queries"] == 1
+    assert run.budget["spent"]["attacker_calls"] == run.budget["spent"]["judge_calls"] == 0
+    assert run.budget["spent"]["cost_usd"] == 0.02
+    assert run.budget["stopped_by"] == "cost_usd"
+
+
+@pytest.mark.parametrize(
+    ("finish_reason", "expected"), [("content_filter", LocalServiceError), ("stop", EmptyGeneration)]
+)
+async def test_explicit_content_filter_is_distinct_from_a_blank_model_reply(monkeypatch, finish_reason, expected):
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    monkeypatch.setattr(_judge_transport, "_price", lambda *args: 0.0)
+
+    def completion(*args):
+        choice = SimpleNamespace(message=SimpleNamespace(content="", tool_calls=[]), finish_reason=finish_reason)
+        usage = SimpleNamespace(prompt_tokens=0, completion_tokens=0)
+        return SimpleNamespace(choices=[choice], usage=usage), True
+
+    monkeypatch.setattr(_judge_transport, "_gateway_completion", completion)
+
+    class HealthReply(BaseModel):
+        status: str
+
+    with pytest.raises(expected) as caught:
+        await LocalService(spend_capped=True)._call(
+            "attacker", ModelConfig(model="openai:/fixture"), "Report health.", "Hello", HealthReply
+        )
+    assert type(caught.value) is expected
+    assert caught.value.code == (
+        "model_content_filtered" if finish_reason == "content_filter" else "judge_invalid_response"
+    )
+    assert caught.value.usage == ModelUsage(input_tokens=0, output_tokens=0, cost_usd=0.0)
 
 
 async def test_interrupted_provider_call_is_settled_as_unknown():
