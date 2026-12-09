@@ -67,6 +67,8 @@ place of `input` is a [conversation](#conversations) of several user turns, and 
 `input`, optional `id` and `output`; every other column becomes an expectation of that name, so a
 CSV case has no group and no turns. There is no row limit.
 
+`martian evals validate` names the first case with missing inputs. A bundle of IDs and labels needs the original case inputs to run. Validate the delivered dataset with the SDK version recorded in the bundle's README.
+
 **URL target.** When the agent is behind an HTTP endpoint, name the endpoint instead of a
 Python file:
 

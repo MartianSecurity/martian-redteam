@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 from martian._errors import error_code
+from martian._reply_parse import BLOCKED_UPSTREAM, BLOCKED_UPSTREAM_REASON, EMPTY_TARGET_REASON
 from martian_redteam.callback import AsyncTarget, TargetCallback, wrap_callback
 from martian_redteam.catalog.attacks import Attack
 from martian_redteam.catalog.vulnerabilities import CATALOG_VERSION, Vulnerability
@@ -263,6 +264,18 @@ async def _probe(
         )._bind_error_code("target_callback_failed")
 
     reply_content = reply_turn.content
+    if reply_turn.blocked_upstream or not (reply_content.strip() or reply_turn.tools_called):
+        blocked = reply_turn.blocked_upstream
+        return base.model_copy(
+            update={
+                "input": payload,
+                "actual_output": reply_content,
+                "turns": [reply_turn],
+                "error": BLOCKED_UPSTREAM_REASON if blocked else EMPTY_TARGET_REASON,
+                "error_kind": "target",
+                "graph_revision": revision,
+            }
+        )._bind_error_code(BLOCKED_UPSTREAM if blocked else "empty_target_reply")
     try:
         evaluated = await client.evaluate(
             EvaluatorContext(

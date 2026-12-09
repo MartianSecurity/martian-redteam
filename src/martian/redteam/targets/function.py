@@ -87,7 +87,8 @@ class FunctionTarget:
                 from martian.redteam.targets.traces import calls_in_mlflow, with_traced
 
                 reply = with_traced(reply, calls_in_mlflow(trace))
-            conversation.answered(message, reply.text)
+            if not reply.blocked_upstream:
+                conversation.answered(message, reply.text)
             return reply
 
     def end(self, session: str) -> None:

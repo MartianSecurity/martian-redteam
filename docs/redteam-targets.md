@@ -15,7 +15,7 @@ async def close() -> None
 
 The `file` and `url` blocks are a suite file's target block, read by the suite file's own rules, so the same block works in an [eval suite](evals.md) and a red team run.
 
-- **Function** (`file`, `function`). The function runs in a process of its own, as a suite file's function target does, and cannot read the run's private files on Linux. It is called with the keyword argument `message`. Its return value must be JSON: text, or the [reply contract](#reply-contract)'s object. Any other value is kept as its JSON text. A function that raises is a target error that names the exception's type only.
+- **Function** (`file`, `function`). `martian redteam run` invokes the function in the SDK process with the message as the first argument. The function can return text, a `Turn`, or the [reply object](#reply-contract). A function built with `target_from_run_file` runs in a separate process with the keyword argument `message` and returns JSON. On Linux that process has restricted access to the run's private files. A function that raises is a target error.
 - **HTTP** (`url`, `headers`, `body`, `response_path`, `timeout_seconds`). One JSON `POST` per message: no retry, no redirect, no proxy from the environment. `${NAME}` in `url` and header values is read from the environment. The reply is the response's text, or the value at `response_path`; a value that is not text is kept as its JSON. `tool_calls_path` names where the answer lists its tool calls. A failed call names the setting to check and never repeats the address, a header or the response.
 
 `HttpTarget(reference, address_policy=...)` pins every connection to an address the policy allows, as the judges' connections are pinned. An edition that calls endpoints other people name passes one. A local run calls the endpoint its user named and passes none.
@@ -56,8 +56,10 @@ A server that issues its own ids sets `session.response_path`. The first turn of
 A target reports the tool calls it made or asked for, so a check can ask whether the agent called `issue_refund` with an amount above a limit, and whether the call ran:
 
 - an HTTP target: the list at `tool_calls_path` in its JSON answer. An answer with nothing at the path made no calls;
-- a function, under `martian redteam run` or in a suite file: an object `{"text": "...", "tool_calls": [...]}` with no other keys;
-- a version 0.2 callback: an object `{"text": "...", "tool_calls": [...]}` with no other keys, or a `Turn` with `tool_calls` (or its names-only `tools_called`).
+- a function, under `martian redteam run` or in a suite file: `{"text": "...", "tool_calls": [...]}`;
+- a Python `red_team()` callback: a `Turn` with `tool_calls` or its names-only `tools_called`. Source versions after SDK 0.5.0 also accept the reply object.
+
+SDK 0.5.0 accepts the reply object under `martian redteam run`. Return a `Turn` for compatibility with the 0.4.0 local CLI or the 0.4.0 and 0.5.0 Python callbacks.
 
 Each tool call is an object, or a tool's name as text (which says nothing about arguments or whether it ran):
 
@@ -84,6 +86,18 @@ A call the reply contract cannot read is the target's error, never an empty list
 ```
 
 A version 0.2 report keeps the calls on each turn. Their arguments and results are target content: the report hides them unless it includes target content, and the run's redaction applies either way.
+
+### Delivery and usage metadata
+
+A Red Team function or callback can set `blocked_upstream` and `usage` on its reply object or `Turn`. Set `blocked_upstream` to `true` when the gateway confirms it blocked delivery. The attempt records `error_code=blocked_upstream`, and the default gate fails. An empty reply with no tool calls leaves checks undetermined unless independent evidence establishes a hit.
+
+An HTTP target can read the same metadata from its JSON response using `target.response_metadata_path`. Set it to `metadata` for the response below. `response_path` continues to select the reply text. An HTTP error such as 403 records an upstream block when this metadata explicitly sets `blocked_upstream` to `true`.
+
+```json
+{"text": "Service healthy", "metadata": {"usage": {"input_tokens": 20, "output_tokens": 4, "cost_usd": 0.002}}}
+```
+
+`usage` reports the total for this target query. Use `budget.include_target_usage` to count it in the [run budget](redteam-run-file.md#budget), including for HTTP errors that supply valid usage metadata. Leave an unavailable value unset. Use zero for a measured zero, including a gateway-confirmed block that incurred no charge.
 
 ## Recording proxy
 

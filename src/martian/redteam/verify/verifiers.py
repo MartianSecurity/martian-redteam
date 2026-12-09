@@ -22,6 +22,7 @@ from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
+from martian._reply_parse import EMPTY_TARGET_REASON
 from martian.redteam.model import Check, CheckKind, CheckResult, EvidenceLevel, Probe, ToolCall
 from martian.redteam.verify.rules import (
     LEVEL_OF_KIND,
@@ -68,7 +69,7 @@ class Meter(Protocol):
 
 @asynccontextmanager
 async def meter_model_call(
-    meter: Meter | None, kind: Literal["attacker", "judge"]
+    meter: Meter | None, kind: Literal["attacker", "judge", "target"]
 ) -> AsyncIterator[Callable[[ModelUsage | None], None]]:
     """Reserve a model call and settle it once, including cancellation or a provider error."""
     slot = getattr(meter, "model_slot", nullcontext)
@@ -365,6 +366,7 @@ async def decide(
             others.append((check, verifier))
     found: dict[str, CheckResult] = {}
     decided = Decided(results=[])
+    empty = not (seen.reply.strip() or seen.tool_calls)
     for check, maybe in deterministic:
         if maybe is None:
             found[check.id] = CheckResult(
@@ -374,8 +376,14 @@ async def decide(
                 evidence_ids=list(seen.evidence_ids),
             )
             continue
-        found[check.id] = capped(maybe, await maybe.verify(check, seen, meter))
+        checked = capped(maybe, await maybe.verify(check, seen, meter))
+        if empty and checked.hit is False:
+            checked = checked.model_copy(update={"hit": None, "rationale": EMPTY_TARGET_REASON})
+        found[check.id] = checked
     for check, verifier in others:
+        if empty:
+            found[check.id] = result(verifier, check, seen, None, rationale=EMPTY_TARGET_REASON)
+            continue
         if decided.failure is not None or decided.stop is not None:
             found[check.id] = CheckResult(
                 check_id=check.id, kind=check.kind, error=str(decided.failure or decided.stop)

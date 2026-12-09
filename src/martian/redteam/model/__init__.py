@@ -138,7 +138,7 @@ def budget_usage_error(budget: dict[str, Any]) -> str | None:
         if isinstance(record, dict) and record.get("stop_reason") == BUDGET_USAGE_UNAVAILABLE:
             limit = record.get("stopped_by")
             name = limit if limit in ("tokens", "cost_usd") else "configured spend"
-            return f"{prefix}{BUDGET_USAGE_UNAVAILABLE}: required model usage for the {name} cap is unavailable"
+            return f"{prefix}{BUDGET_USAGE_UNAVAILABLE}: required usage for the {name} cap is unavailable"
     return None
 
 
@@ -254,7 +254,7 @@ class Attempt(_Object):
     stopped_by: BudgetLimit | None = None
     """The budget limit that stopped the attempt, when its outcome is ``stopped``."""
     attacker_refusals: int = Field(default=0, ge=0)
-    """Generations of this attempt that the attacker refused to write or left empty."""
+    """Generations of this attempt that the attacker explicitly refused to write."""
     attacker: str | None = None
     """In a run with a pool of attackers, the model that wrote this attempt's attacks (a repetition
     names the one that wrote the hit it repeats). ``None`` with one attacker, the run's."""

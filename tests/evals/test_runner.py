@@ -17,11 +17,17 @@ from martian.cli import app
 from martian.config import ConfigError
 from martian.evals import runner
 from martian.evals.local import create_local_app
-from martian.evals.runner import load_cases, load_suite, run_suite
+from martian.evals.runner import load_cases, load_suite, parse_cases, run_suite
 from martian.evals.state import STATE
 from martian.evals.stats import proportion_interval, rate_text, wilson
 from martian.evals.suite_file import load_suite_file
 from tests.evals.evals_contract import validate_response
+
+
+def test_labels_only_dataset_names_the_case_missing_its_input():
+    row = '{"id":"fixture-case","expectations":{"label":"healthy"}}'
+    with pytest.raises(ConfigError, match=r"case 1 .*fixture-case.*needs .*inputs"):
+        parse_cases(row, suffix=".jsonl")
 
 
 @pytest.fixture(autouse=True)

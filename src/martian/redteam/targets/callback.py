@@ -6,9 +6,9 @@ their arguments and whether they ran when it has ``tool_calls``, else by name. S
 ``tool_calls_observed`` is true; a ``str`` reports none, so it is false and a tool-call check cannot
 be resisted on it. :func:`function_target` loads the run file's ``file`` and ``function``.
 
-A callback may also return the reply contract's object, ``{"text": ..., "tool_calls": [...]}`` and no
-other key (:func:`~martian.redteam.targets.reply.reply_from`), as a suite file's function target does:
-its calls are read with their arguments and whether they ran.
+A callback can return an object with ``text`` and optional ``tool_calls``, ``blocked_upstream`` and
+``usage`` (:func:`~martian.redteam.targets.reply.reply_from`). The tool calls keep their arguments
+and whether they ran.
 
 Each ``send`` is one call. The target keeps each named session's conversation
 (:class:`~martian.redteam.targets.conversations.Conversations`), as the other targets do, and names it
@@ -71,7 +71,8 @@ class CallbackTarget:
             reply = await self._call(
                 message, session=conversation.session, conversation_id=conversation.id, history=conversation.history
             )
-            conversation.answered(message, reply.text)
+            if not reply.blocked_upstream:
+                conversation.answered(message, reply.text)
             return reply
 
     async def _call(

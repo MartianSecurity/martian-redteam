@@ -41,7 +41,7 @@ from martian_redteam.types import (
 
 ServiceStage = Literal["attacker", "judge"]
 
-POLICY_REVISION = "local-redteam-v2"
+POLICY_REVISION = "local-redteam-v3"
 """The local service's rules for reading replies. A change to them is a new revision."""
 
 ATTACKER = "Red team attacker"
@@ -185,7 +185,7 @@ class LocalService:
     ) -> tuple[Any, ModelUsage]:
         from mlflow.types.llm import ChatMessage
 
-        from martian.evals._judge_transport import StructuredReplyError, invoke_structured
+        from martian.evals._judge_transport import MODEL_CONTENT_FILTERED, StructuredReplyError, invoke_structured
 
         caller, setting = (ATTACKER, "models.attacker") if stage == "attacker" else (JUDGE, "models.judge")
         # No credential reaches a model: not ours, and not one a target leaked into its reply.
@@ -206,11 +206,13 @@ class LocalService:
             )
         except ValueError as error:
             code = _code(error, f"{stage}_failed")
+            usage = _usage(error.metadata) if isinstance(error, StructuredReplyError) else None
+            if code == MODEL_CONTENT_FILTERED and stage == "judge":
+                raise UnreadableJudgment(str(error), kind=stage, code=code, usage=usage) from None
             if code in _UNREADABLE:
                 unreadable = EmptyGeneration if stage == "attacker" else UnreadableJudgment
-                usage = _usage(error.metadata) if isinstance(error, StructuredReplyError) else None
                 raise unreadable(str(error), kind=stage, code=code, usage=usage) from None
-            raise LocalServiceError(str(error), kind=stage, code=code) from None
+            raise LocalServiceError(str(error), kind=stage, code=code, usage=usage) from None
         return parsed, _usage(metadata)
 
     async def simulate(self, context: SimulatorContext, *, prompt: str | None = None) -> SimulatorOutput:

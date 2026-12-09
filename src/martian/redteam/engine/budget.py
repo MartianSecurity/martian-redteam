@@ -6,7 +6,7 @@ Every call of the target, the attacker and the judge is reserved before it is ma
 stops cleanly and each attempt not yet decided is reported as stopped.
 
 The count limits (``target_queries``, ``model_calls``) are checked before dispatch.
-A token or cost limit permits one unsettled model call at a time. That call may cross the
+A token or cost limit permits one unsettled metered call at a time. That call may cross the
 limit. A call whose required usage is unavailable stops the run.
 """
 
@@ -59,7 +59,7 @@ class Ledger:
         self._model_lock = asyncio.Lock()
 
     def model_slot(self) -> AbstractAsyncContextManager[None]:
-        """Hold the spend check, dispatch and accounting together when model spend is capped."""
+        """Hold the spend check, dispatch and accounting together when spend is capped."""
         if self.budget.limits_model_spend:
             return self._model_lock
         return nullcontext()
@@ -71,8 +71,9 @@ class Ledger:
         if kind == "target":
             if budget.target_queries is not None and spent.target_queries + 1 > budget.target_queries:
                 return "target_queries"
-            return None
-        if budget.model_calls is not None and spent.model_calls + 1 > budget.model_calls:
+            if not budget.include_target_usage:
+                return None
+        elif budget.model_calls is not None and spent.model_calls + 1 > budget.model_calls:
             return "model_calls"
         if budget.tokens is not None and spent.tokens >= budget.tokens:
             return "tokens"
@@ -102,7 +103,7 @@ class Ledger:
         return one
 
     def record(self, probe_id: str, usage: ModelUsage | None) -> Spend:
-        """Record one settled model call, retaining observed amounts and missing usage separately."""
+        """Settle one metered call, retaining observed amounts and missing usage separately."""
         sent = usage.input_tokens if usage is not None else None
         received = usage.output_tokens if usage is not None else None
         cost = usage.cost_usd if usage is not None else None
@@ -143,6 +144,10 @@ class Ledger:
         """Restore cumulative spend, refusing a resume if a requested cap cannot be verified."""
         if "rejudged_from" in earlier.provenance or earlier.budget.keys() & {"rejudge", "rejudge_budget"}:
             raise ResumeError("A re-judged run keeps separate usage. Resume with the original run ID.")
+        limits = earlier.budget.get("limits")
+        included = isinstance(limits, dict) and limits.get("include_target_usage") is True
+        if included != self.budget.include_target_usage:
+            raise ResumeError("Resume with the original budget.include_target_usage setting.")
         summary = self._saved_spend(earlier.budget.get("spent"))
         if summary is not None:
             self.spent = summary
@@ -159,15 +164,16 @@ class Ledger:
                     self._add(attempt.probe_id, attempt.spend)
 
         # A running checkpoint can omit work dispatched since it was written. Legacy records also
-        # omit completeness, so totals for their dispatched model calls cannot be certified on resume.
+        # omit completeness, so totals for their dispatched metered calls cannot be certified on resume.
         coverage = earlier.budget.get("usage")
+        metered_calls = self.spent.model_calls + (self.spent.target_queries if included else 0)
         for key in self.usage:
             if earlier.state == "running" or earlier.budget.get("history_incomplete") is True or summary is None:
                 self.usage[key] = None
             elif isinstance(coverage, dict):
                 value = coverage.get(key)
-                self.usage[key] = value if type(value) is int and 0 <= value <= self.spent.model_calls else None
-            elif self.spent.model_calls:
+                self.usage[key] = value if type(value) is int and 0 <= value <= metered_calls else None
+            elif metered_calls:
                 self.usage[key] = None
         self._stop_for_missing_usage()
         self.check()
@@ -181,7 +187,7 @@ class Ledger:
             if missing is None:
                 notes.append(f"{label} for earlier calls is incomplete. Recorded spend is a lower bound.")
             elif missing:
-                notes.append(f"{label} unavailable for {missing} model call(s). Recorded spend is a lower bound.")
+                notes.append(f"{label} unavailable for {missing} metered call(s). Recorded spend is a lower bound.")
         return notes
 
     def _add(self, probe_id: str, spend: Spend) -> None:
@@ -190,7 +196,10 @@ class Ledger:
 
     def caps(self) -> dict[str, float | int]:
         names = ("target_queries", "model_calls", "tokens", "cost_usd", "max_seconds")
-        return {name: value for name in names if (value := getattr(self.budget, name)) is not None}
+        found = {name: value for name in names if (value := getattr(self.budget, name)) is not None}
+        if self.budget.include_target_usage:
+            found["include_target_usage"] = True
+        return found
 
     def summary(self) -> dict[str, object]:
         """The run's ``budget`` record: the limits, what was spent and the limit that stopped it."""

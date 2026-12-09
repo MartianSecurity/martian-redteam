@@ -77,7 +77,7 @@ def for_report(run: RedteamRun, *, include_content: bool = False, policy: Redact
 
 
 def refusals_by_method(run: RedteamRun) -> dict[str, tuple[int, int]]:
-    """Each attack method's refused or empty generations and all its generations."""
+    """Each attack method's recorded refusals and total generations."""
     methods = {probe.id: probe.attack_method for probe in run.probes}
     found: dict[str, tuple[int, int]] = {}
     for attempt in run.attempts:

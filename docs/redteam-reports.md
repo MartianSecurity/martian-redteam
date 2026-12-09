@@ -125,9 +125,8 @@ converted version 0.2 report, has no point.
 
 ### Refusals
 
-`refusals` gives the attacker's refusals: `generations` (attacks it was asked to write), `refusals`
-(those it refused or left empty), `rate` (refusals over generations) and `by_method`, one entry per
-attack method with its `method`, `generations`, `refusals` and `rate`.
+`refusals` reports `generations`, recognized textual `refusals`, and their `rate`. Each `by_method` entry includes the `method` and those counts.
+Empty and filtered responses have their own attempt errors. Runs made with an earlier engine may include empty generations in the stored refusal totals.
 
 ### Findings
 

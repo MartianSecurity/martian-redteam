@@ -82,6 +82,8 @@ def wrap_callback(callback: TargetCallback, *, _executor: Executor | None = None
                 role="ai",
                 content=result["text"],
                 tool_calls=_tool_call_records(result.get("tool_calls")),
+                blocked_upstream=result.get("blocked_upstream", False),
+                usage=result.get("usage"),
             )
         raise TypeError(
             'target callback must return str, Turn or {"text": ..., "tool_calls": [...]}, '

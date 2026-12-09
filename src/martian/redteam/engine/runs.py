@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +23,7 @@ from typing import Any
 
 from martian._privacy import RedactionPolicy
 from martian.redteam.engine.local import LocalService
+from martian.redteam.engine.plan import PlannedProbe, plan
 from martian.redteam.engine.report import for_report
 from martian.redteam.engine.run import Engine
 from martian.redteam.engine.service import ServiceSelectionError, select_service
@@ -246,18 +247,42 @@ def redaction_for(run_file: RunFile, environ: Mapping[str, str] | None = None) -
 
 
 def build_service(
-    run_file: RunFile, stack: AsyncExitStack, environ: Mapping[str, str] | None = None
+    run_file: RunFile,
+    stack: AsyncExitStack,
+    environ: Mapping[str, str] | None = None,
+    *,
+    planned: Sequence[PlannedProbe] | None = None,
+    rejudge: bool = False,
 ) -> tuple[RedteamService, dict[str, Any]]:
     """The service for this run file, and what the run records about it. A hosted client is closed
-    with ``stack``."""
+    with ``stack``. Validate the local models the planned checks and methods may call. A rejudge
+    only replays the checks on stored replies."""
     kind = select_service(run_file, environ)
     policy = redaction_for(run_file, environ)
     if kind == "local":
-        if (
-            run_file.budget.cost_usd is not None
-            and (run_file.models.attacker is not None or run_file.models.judge is not None)
-            and not os.environ.get("MLFLOW_MODEL_CATALOG_URI", "").strip()
-        ):
+        budget = run_file.budget
+        probes = plan(run_file) if planned is None else planned
+        uses_attacker = not rejudge and any(
+            "dataset" not in item.probe.metadata and item.attack_method.needs_attacker for item in probes
+        )
+        uses_judge = (not rejudge and run_file.verification.calibration is not None) or any(
+            item.has_judge_checks for item in probes
+        )
+        models = [("attacker", model) for model in run_file.models.pool] if uses_attacker else []
+        if uses_judge and run_file.models.judge is not None:
+            models.append(("judge", run_file.models.judge))
+        if models:
+            from martian.evals._judge_transport import native_endpoint_problem
+
+            for role, model in models:
+                if problem := native_endpoint_problem(model.model.partition(":/")[0]):
+                    raise ServiceSelectionError(f"Check models.{role}.model. {problem}")
+        if budget.limits_model_spend and not models and not budget.include_target_usage:
+            raise ServiceSelectionError(
+                "A spend cap on a run without SDK model calls requires budget.include_target_usage and target usage. "
+                "Use budget.target_queries to limit the number of calls."
+            )
+        if budget.cost_usd is not None and models and not os.environ.get("MLFLOW_MODEL_CATALOG_URI", "").strip():
             raise ServiceSelectionError("A local cost_usd budget requires MLFLOW_MODEL_CATALOG_URI for model pricing.")
         if len(run_file.models.pool) > 1:
             from martian.redteam.engine.local import PooledService

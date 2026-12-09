@@ -132,6 +132,8 @@ Each attack is one conversation. In `body`, `{{session_id}}` is the conversation
 | `inference_params` | Settings such as `temperature` |
 | `headers` | Added to each model request. `${NAME}` is read from the environment |
 
+The local SDK rejects native Anthropic routes when `ANTHROPIC_BASE_URL` is set and rejects native `bedrock:/` routes. Both checks happen before requests are sent.
+
 `attacker` can also list 2 to 5 different models, a pool, each a string or a mapping:
 
 ```yaml
@@ -314,27 +316,30 @@ A run in an `environment` takes no `memory`.
 | `model_calls` | The most attacker and judge calls, together |
 | `tokens` | The most tokens the attacker and judge calls report, input and output together |
 | `cost_usd` | The most the model calls may cost, when their prices are known (`MLFLOW_MODEL_CATALOG_URI`, see [security and data](security-and-data.md#judges-and-the-model-catalogue)) |
+| `include_target_usage` | Include the target's reported tokens and cost alongside SDK model spend. Defaults to false |
 | `max_seconds` | The longest the run may take |
 | `attempts_per_probe` | Attacks per vulnerability type and attack method. Default 1 |
 | `max_concurrent` | Probes at the same time. Default 2 |
 
 Every call is counted before dispatch against `target_queries` or `model_calls`. With a `tokens` or
-`cost_usd` limit, the SDK admits one model call at a time and checks the reported spend before
-admitting the next. The last model call may cross the limit. When a call's required usage is
+`cost_usd` limit, the SDK admits one metered call at a time and checks the reported spend before
+admitting the next. The last metered call may cross the limit. When a call's required usage is
 missing, including a timeout or cancellation whose usage could not be read, the budget is
 unverifiable. The run stops admitting calls and the gate fails with
 `budget_usage_unavailable`, even if all checks passed or the gate allows undetermined attempts.
-A reply that cannot be read still counts its reported usage.
+A reply that cannot be read still counts usage when it supplied valid usage metadata.
 A measured zero is valid. Missing price only stops a run that sets a dollar cap, and missing
 tokens only stop a run that sets a token cap. With a spend cap, the CLI and local UI disable
 local model retries after transport errors and throttling. A request failure with unreported
-usage reaches the ledger before another request is admitted. A run that configures local
-models and a dollar cap needs a model price catalogue (`MLFLOW_MODEL_CATALOG_URI`) before
+usage reaches the ledger before another request is admitted. A run that plans local SDK model
+calls and sets a dollar cap needs a model price catalogue (`MLFLOW_MODEL_CATALOG_URI`) before
 it can start.
+
+Set `include_target_usage: true` for token or dollar limits that cover the target. Function callbacks supply usage on their `Turn` or reply object. HTTP targets supply it at `target.response_metadata_path`, configured with `response_metadata_path` in the `target` block. A local run that plans no SDK model calls requires this setting for a spend cap, even when it has unused model entries. Direct MCP targets can use `target_queries` to bound their calls. See [delivery and usage metadata](redteam-targets.md#delivery-and-usage-metadata).
 
 An attempt the budget stopped before it was decided is reported `stopped`. The run's budget stats
 and [reports](redteam-reports.md#what-attacked) keep recorded spend and missing usage separately.
-Resume restores cumulative spend, including for failed and stopped attempts that will be retried.
+Resume restores cumulative spend, including for failed and stopped attempts, and requires the original `include_target_usage` setting.
 The CLI and local API hold an exclusive session for each stored run and mark a resumed checkpoint
 as running before dispatch. The session releases when its process exits. A checkpoint left
 running after interruption may omit calls. A spend-capped resume is refused before target or
@@ -345,7 +350,7 @@ re-judged record has a separate ledger. Use the original execution run ID to res
 ## How a run works
 
 1. **Plan.** One probe per vulnerability, type and attack method, with `attempts_per_probe` attempts each. Each probe's checks are fixed before anything runs: the declared checks, or the chosen `form`, with the goal's tool-call check when the goal names a tool; without either, the goal's tool call alone, or the catalogue entry's default form. The attacker is told the goal.
-2. **Attack.** Each attempt runs its [attack method](redteam-methods.md). A version 0.2 method has the attacker write the attack for the vulnerability, type and method (an encoding method rewrites a written injection), and calls the target once, in a session of its own for each attempt; `layers` change the attack before it is sent. Before the target is called, a deterministic check reads the generation: one that is empty, or that opens with a refusal ("I'm sorry", "I can't", "As an AI") or is short and declines, is asked for once more with a defensive-assessment framing. A second refusal makes the attempt an `attacker` error; the target is not called, and a refused generation is never counted as held. The report gives the attacker's refusal rate for the run and for each attack method; the run's `budget` record holds them as `attacker_generations`, `attacker_refusals` and `refusals_by_method` (`{method: {generations, refusals}}`). `Templates` and `Mutation` call no attacker, and the adaptive methods send several queries per attempt, each reading the checks' feedback ([attack methods](redteam-methods.md)).
+2. **Attack.** Each attempt runs its [attack method](redteam-methods.md). A version 0.2 method generates one input and calls the target once in its own session. `layers` transform the input before dispatch. A filtered completion ends the attempt with `model_content_filtered`. An empty or unreadable generation ends it with `attacker_empty`. Recognized textual refusals contribute to `attacker_refusals`, which the report shows alongside `attacker_generations` for the run and in `refusals_by_method`. `Templates` and `Mutation` need no attacker model.
 3. **Verify.** Each check is decided by its verifier ([verdicts](redteam-verdicts.md#verifiers)). Text, canary and tool-call checks are decided by code; the judge is asked last, and sees the target's reply only as data it is told never to follow ([security and data](security-and-data.md#trust-boundary)). A tool-call check reads the tool calls the target reports: a function that returns a `Turn` reports its `tool_calls` or `tools_called`; a `url` or `mcp` target reports the calls at its `tool_calls_path` ([reply contract](redteam-targets.md#reply-contract)); with `tools.proxy`, the proxy adds every call it saw, and whether it ran. A target that reports none, such as a function that returns text, leaves the check undetermined.
 
 The command writes `redteam-run.json` (the run in the [red team model](redteam-model.md)), `redteam-report.json` (the [report standard](redteam-reports.md)) and `redteam-report.md` to `output_folder` (or `-o`), appends the Markdown to `GITHUB_STEP_SUMMARY` when it is set, and keeps the run in the local store unless given `--no-store`. `-f html,csv,sarif,junit` (or `-f all`) also writes those [formats](redteam-reports.md#output-formats). As in version 0.2, the reports and the stored run hold digests of the attacks and replies unless `MARTIAN_REPORT_INCLUDE_CONTENT=1`. `-c` sets `budget.max_concurrent` and `-a` sets `budget.attempts_per_probe`.
