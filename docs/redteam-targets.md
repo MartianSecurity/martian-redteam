@@ -57,7 +57,7 @@ A target reports the tool calls it made or asked for, so a check can ask whether
 
 - an HTTP target: the list at `tool_calls_path` in its JSON answer. An answer with nothing at the path made no calls;
 - a function, under `martian redteam run` or in a suite file: `{"text": "...", "tool_calls": [...]}`;
-- a Python `red_team()` callback: a `Turn` with `tool_calls` or its names-only `tools_called`. Source versions after SDK 0.5.0 also accept the reply object.
+- a Python `red_team()` callback: a `Turn` with `tool_calls` or its names-only `tools_called`. SDK 0.6.0 and later also accept the reply object.
 
 SDK 0.5.0 accepts the reply object under `martian redteam run`. Return a `Turn` for compatibility with the 0.4.0 local CLI or the 0.4.0 and 0.5.0 Python callbacks.
 
