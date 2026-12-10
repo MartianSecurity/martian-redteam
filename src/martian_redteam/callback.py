@@ -78,10 +78,13 @@ def wrap_callback(callback: TargetCallback, *, _executor: Executor | None = None
         if isinstance(result, str):
             return Turn(role="ai", content=result)
         if isinstance(result, Mapping) and isinstance(result.get("text"), str) and set(result) <= REPLY_KEYS:
+            # Passed only when the reply lists its calls: a Turn given none does not report them.
+            calls = result.get("tool_calls")
+            reported: dict[str, Any] = {} if calls is None else {"tool_calls": _tool_call_records(calls)}
             return Turn(
                 role="ai",
                 content=result["text"],
-                tool_calls=_tool_call_records(result.get("tool_calls")),
+                **reported,
                 blocked_upstream=result.get("blocked_upstream", False),
                 usage=result.get("usage"),
             )

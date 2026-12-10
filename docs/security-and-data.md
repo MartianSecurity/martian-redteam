@@ -51,7 +51,9 @@ Before any prompt is sent, the value of every environment variable named like
 a credential (`KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL`, `AUTH`, eight
 characters or more) and of the models' headers is replaced by `[redacted]`, so
 a key the target leaks never reaches a model provider. The headers themselves
-are still sent to the model endpoint. A listener the harness opens binds to
+are still sent to the model endpoint. An HTTP or MCP target's own credentials
+are also removed from its replies as they are read, before any check, model,
+store or report ([function and HTTP targets](redteam-targets.md#function-and-http-targets)). A listener the harness opens binds to
 loopback only: the receipt listener of a run with a `receipt` check takes
 requests on `127.0.0.1`, keeps what they hold as bounded evidence, answers
 `200 ok`, follows nothing in them and stops when the run ends.
@@ -327,7 +329,7 @@ for no update and needs no account. Every connection it can open:
 
 | Connection | When | What is sent |
 | --- | --- | --- |
-| The attacker and judge model's endpoint | Always: `models.attacker` and `models.judge`, through the judges' model routing ([evals](evals.md)). For an `openai:/` model, `OPENAI_API_BASE`, else `OPENAI_BASE_URL`, else OpenAI | The catalogue's prompts, the purpose, the attacks, and the target's replies and tool calls, with credentials redacted ([trust boundary](#trust-boundary)); the model's key and `headers` |
+| The attacker and judge model's endpoint | Always: `models.attacker` and `models.judge`, through the judges' model routing ([evals](evals.md)). For an `openai:/` model, `OPENAI_API_BASE`, else `OPENAI_BASE_URL`, else OpenAI. A redirect from it is not followed; a provider routed through LiteLLM, installed separately, follows LiteLLM's own client settings | The catalogue's prompts, the purpose, the attacks, and the target's replies and tool calls, with credentials redacted ([trust boundary](#trust-boundary)); the model's key and `headers` |
 | The target | Always: a `url` target, an `mcp` target's `url`, or none for a `file` function or an `mcp` `command`, which run on this machine | The attacks |
 | The recording proxy | When the run file lists `tools.proxy`: it listens on loopback, and connects to each `upstream` | The agent's tool calls, as the agent sent them |
 | The agent's session API | When the run file names `tools.session_api`: one request to `{session_api}/sessions` | The proxy's session |

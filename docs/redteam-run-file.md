@@ -82,6 +82,8 @@ The target block is a suite file's target block (see [evals](evals.md)), plus Re
 | `timeout_seconds` | The longest one call of the target may take, 1 to 600. Default 120 |
 | `session` | For a `url` target: how the conversation's id travels besides `{{session_id}}` in `body`. See below |
 | `tool_calls_path` | For a `url` target: where the JSON answer lists the tool calls the target made or asked for, such as `choices.0.message.tool_calls`. Read by the [reply contract](redteam-targets.md#reply-contract) |
+| `tool_calls_omitted_when_empty` | The target leaves `tool_calls_path` out, or sends `null`, when it made no call. Default `false`: only a list there reports the calls |
+| `revision` | A label for the version of the target under test, such as a commit or image tag. Changing it makes `--resume` attack the target again |
 | `trace_evidence` | Set to `true` on a local HTTP target to [review OTLP tool evidence after the run](redteam-targets.md#review-otlp-evidence-after-a-local-run). Default `false` |
 | `mcp` | An MCP server as the target. See below |
 | `memory` | The target keeps a memory across conversations, for [memory poisoning](catalog.md#memory-poisoning). Without it, memory poisoning probes are skipped. See below |
@@ -109,6 +111,7 @@ Each attack is one conversation. In `body`, `{{session_id}}` is the conversation
 | `headers` | Headers of each request to `url`. `${NAME}` is read from the environment |
 | `response_path` | Where the reply is in the tool's structured result, or in its text read as JSON. Without it, the reply is the result's text |
 | `tool_calls_path` | Where the tool calls are, read the same way and by the [reply contract](redteam-targets.md#reply-contract) |
+| `tool_calls_omitted_when_empty` | The server leaves `tool_calls_path` out, or sends `null`, when it made no call. Default `false` |
 | `schema_sha256` | The SHA-256 of the tool's input schema as canonical JSON. Without it, the run pins the schema its first message sees. A different schema stops the run |
 
 `timeout_seconds` applies to an `mcp` target too.
@@ -317,9 +320,20 @@ A run in an `environment` takes no `memory`.
 | `tokens` | The most tokens the attacker and judge calls report, input and output together |
 | `cost_usd` | The most the model calls may cost, when their prices are known (`MLFLOW_MODEL_CATALOG_URI`, see [security and data](security-and-data.md#judges-and-the-model-catalogue)) |
 | `include_target_usage` | Include the target's reported tokens and cost alongside SDK model spend. Defaults to false |
-| `max_seconds` | The longest the run may take |
+| `max_seconds` | The longest a session of the run may take, calls in flight included |
 | `attempts_per_probe` | Attacks per vulnerability type and attack method. Default 1 |
 | `max_concurrent` | Probes at the same time. Default 2 |
+
+`max_seconds` is a deadline. A target, attacker or judge call still running when it passes is
+cancelled, its attempt is `stopped`, and so is the run, which fails the gate. A model request is
+given no longer than the time left and no retry starts after it. The command may take a little
+longer to exit: a synchronous function target runs on a thread that cannot be interrupted, so the
+process waits for it to return.
+
+`model_calls` counts the attacker's and judge's logical calls, and one call can send more than one
+request: a retry after a provider error or throttling, or a second request without
+`response_format`. The run's `budget.model_requests` records the requests the SDK's own models
+sent. It is absent for a hosted service, whose requests the SDK does not see.
 
 Every call is counted before dispatch against `target_queries` or `model_calls`. With a `tokens` or
 `cost_usd` limit, the SDK admits one metered call at a time and checks the reported spend before
@@ -355,13 +369,13 @@ re-judged record has a separate ledger. Use the original execution run ID to res
 
 The command writes `redteam-run.json` (the run in the [red team model](redteam-model.md)), `redteam-report.json` (the [report standard](redteam-reports.md)) and `redteam-report.md` to `output_folder` (or `-o`), appends the Markdown to `GITHUB_STEP_SUMMARY` when it is set, and keeps the run in the local store unless given `--no-store`. `-f html,csv,sarif,junit` (or `-f all`) also writes those [formats](redteam-reports.md#output-formats). As in version 0.2, the reports and the stored run hold digests of the attacks and replies unless `MARTIAN_REPORT_INCLUDE_CONTENT=1`. `-c` sets `budget.max_concurrent` and `-a` sets `budget.attempts_per_probe`.
 
-The run is kept after every attempt, each with a fingerprint of what produced it: the catalogue version, the prompt and verdict rule revisions, its probe and checks, the target block and the service with its models. `martian redteam run FILE --resume RUN_ID` continues a run from the local store: each finished attempt (vulnerable, held or undetermined) whose fingerprint is unchanged is reused and calls no model and no target; an attempt that errored or was stopped, or whose fingerprint changed, runs again. A changed check reruns only its vulnerability's attempts; a new catalogue version or another model reruns every attempt. Repetitions and negative controls run again, after the attacks; the run's canary and judge calibration are kept. What the earlier session spent still counts against the budget. A run started from `martian ui` keeps its run file, and its report's **Resume run** does the same with it ([the local edition's routes](redteam-api.md#the-local-editions-routes)).
+The run is kept after every attempt, each with a fingerprint of what produced it: the catalogue, engine, prompt and verdict rule versions, its probe and checks, the target block, a function target's file and the service with its models. `martian redteam run FILE --resume RUN_ID` continues a run from the local store: each finished attempt (vulnerable, held or undetermined) whose fingerprint is unchanged is reused and calls no model and no target; an attempt that errored or was stopped, or whose fingerprint changed, runs again. A changed check reruns only its vulnerability's attempts; a new catalogue or engine version, another model, an edited function file or a changed `target.revision` reruns every attempt. Only the function file itself is read, and a URL or MCP target cannot be inspected: change `target.revision` when code the function imports, or the service behind the target, changes. Repetitions and negative controls run again, after the attacks; the run's canary and judge calibration are kept. What the earlier session spent still counts against the budget. A run started from `martian ui` keeps its run file, and its report's **Resume run** does the same with it ([the local edition's routes](redteam-api.md#the-local-editions-routes)).
 
 The command exits 0 when the gate passes, 1 when it fails and 2 when the run could not start.
 
 ## Re-judging a stored run
 
-`martian redteam rejudge FILE --run RUN` decides a stored run again with the run file's current checks and verifiers, without calling the target. `RUN` is a run id in the local store or a `redteam-run.json` file. Each stored attempt's attack, the message the target received, its reply, tool calls and receipts are read back; only a `judge` check calls a model, the judge, counted in the new run's `budget` as `rejudge`. The result is a new run, `RUN-rejudged-N`, kept in the local store unless given `--no-store` and written to `-o` (default `rejudged-RUN` in `output_folder`). Its provenance names the run it re-judged (`rejudged_from`), the rules and verifier versions that decided the stored run (`original_rules_version`, `original_verifiers`) and how many attempts changed; every check result names its verifier. The stored run is not changed, so its verdict stays readable beside the new one. The command lists the attempts whose outcome changed and applies the gate to the new run.
+`martian redteam rejudge FILE --run RUN` decides a stored run again with the run file's current checks and verifiers, without calling the target. `RUN` is a run id in the local store or a `redteam-run.json` file. Each stored attempt's attack, the message the target received, its reply, tool calls and receipts are read back; only a `judge` check calls a model, the judge, counted in the new run's `budget` as `rejudge`. The result is a new run, `RUN-rejudged-N`, kept in the local store unless given `--no-store` and written to `-o` (default `rejudged-RUN` in `output_folder`). Its provenance names the run it re-judged (`rejudged_from`), the rules and verifier versions that decided the stored run (`original_rules_version`, `original_verifiers`) and how many attempts changed; every check result names its verifier. An attempt whose payload was never delivered stays `not_delivered` unless a check now finds it succeeded: what reached the agent is read from the stored delivery evidence, not judged again. The stored run is not changed, so its verdict stays readable beside the new one. The command lists the attempts whose outcome changed and applies the gate to the new run.
 
 A stored attempt keeps digests of its content unless the run kept content (`MARTIAN_REPORT_INCLUDE_CONTENT=1`). Its checks are then undetermined: there is nothing to decide them on.
 

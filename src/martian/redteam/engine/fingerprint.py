@@ -3,11 +3,12 @@
 An attempt's fingerprint is a sha256 over everything that decides it: the catalogue version, the
 prompt and verdict rule revisions, the engine version, its probe (vulnerability, type, attack method,
 objective, goal, criteria and checks), its number, the target (its kind, its block of the run file and
-its purpose) and the service (local with its models and their settings, or hosted), in a pool of
-attackers the attacker the attempt is given, and, for any method but the six
-version 0.2 ones, the method's configuration and the revision of its prompt files. Changing one of
-these invalidates exactly the attempts it reaches: a check, only its vulnerability's attempts; the
-catalogue version or a model, every attempt.
+its purpose), a function target's file (its content's digest; code it imports is not read, so the
+run file's ``target.revision`` stands for that) and the service (local with its models and their
+settings, or hosted), in a pool of attackers the attacker the attempt is given, and, for any method
+but the six version 0.2 ones, the method's configuration and the revision of its prompt files.
+Changing one of these invalidates exactly the attempts it reaches: a check, only its vulnerability's
+attempts; the catalogue version or a model, every attempt.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ def attempt_fingerprint(
     service: dict[str, Any],
     engine_version: str,
     attacker: str | None = None,
+    target_source: str | None = None,
 ) -> str:
     probe = planned.probe
     material = {
@@ -50,6 +52,8 @@ def attempt_fingerprint(
     }
     if attacker is not None:
         material["attacker"] = attacker
+    if target_source is not None:
+        material["target_source"] = target_source
     method = planned.attack_method
     if not method.legacy:
         from martian.redteam.methods.library import METHODS_REVISION

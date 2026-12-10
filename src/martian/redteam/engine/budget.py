@@ -15,12 +15,13 @@ from __future__ import annotations
 import asyncio
 import math
 import time
-from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager, nullcontext
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from typing import Literal
 
 from pydantic import ValidationError
 
+from martian.evals._outbound import OUTBOUND, Outbound
 from martian.redteam.model import BUDGET_USAGE_UNAVAILABLE, BudgetLimit, RedteamRun, Spend, budget_usage_error
 from martian.redteam.runfile import Budget
 from martian_redteam.types import ModelUsage
@@ -57,6 +58,32 @@ class Ledger:
         self.by_probe: dict[str, Spend] = {}
         self.usage: dict[str, int | None] = {_TOKEN_USAGE: 0, _COST_USAGE: 0}
         self._model_lock = asyncio.Lock()
+        deadline = None if budget.max_seconds is None else self._started + budget.max_seconds
+        self.outbound = Outbound(deadline, clock=clock)
+        """The requests the SDK's own model calls sent, retries included, and the run's deadline."""
+        self._earlier_requests: int | None = 0
+
+    @asynccontextmanager
+    async def within_deadline(self, *, count_requests: bool = False) -> AsyncIterator[None]:
+        """Make one call within ``max_seconds``. A call still running when the time is up is
+        cancelled, and it fails as the budget's stop, not as the target's or the model's error.
+        With ``count_requests`` the model requests the call sends are counted and take no longer than
+        the time left (:mod:`martian.evals._outbound`)."""
+        remaining = self.outbound.remaining()
+        counted = OUTBOUND.set(self.outbound) if count_requests else None
+        limit = asyncio.timeout(remaining)
+        try:
+            async with limit:
+                yield
+        except Exception:
+            left = self.outbound.remaining()
+            if left is None or (left > 0 and not limit.expired()):
+                raise
+            self.stopped_by = self.stopped_by or "max_seconds"
+            raise BudgetExhausted(self.stopped_by, reason=self.stop_reason) from None
+        finally:
+            if counted is not None:
+                OUTBOUND.reset(counted)
 
     def model_slot(self) -> AbstractAsyncContextManager[None]:
         """Hold the spend check, dispatch and accounting together when spend is capped."""
@@ -149,6 +176,13 @@ class Ledger:
         if included != self.budget.include_target_usage:
             raise ResumeError("Resume with the original budget.include_target_usage setting.")
         summary = self._saved_spend(earlier.budget.get("spent"))
+        requests = earlier.budget.get("model_requests")
+        # A record with model calls and no request count, as an earlier SDK kept it, stays unknown.
+        self._earlier_requests = (
+            requests
+            if type(requests) is int and requests >= 0
+            else (0 if summary is not None and not summary.model_calls else None)
+        )
         if summary is not None:
             self.spent = summary
             saved_by_probe = earlier.budget.get("by_probe")
@@ -203,7 +237,7 @@ class Ledger:
 
     def summary(self) -> dict[str, object]:
         """The run's ``budget`` record: the limits, what was spent and the limit that stopped it."""
-        return {
+        record: dict[str, object] = {
             "limits": self.caps(),
             "spent": self.spent.model_dump(),
             "stopped_by": self.stopped_by,
@@ -211,6 +245,10 @@ class Ledger:
             "usage": dict(self.usage),
             "by_probe": {probe: spend.model_dump() for probe, spend in sorted(self.by_probe.items())},
         }
+        # Only the SDK's own models are counted: a hosted service's requests are not seen here.
+        if self._earlier_requests is not None and (sent := self._earlier_requests + self.outbound.requests):
+            record["model_requests"] = sent
+        return record
 
 
 __all__ = ["BudgetExhausted", "CallKind", "Ledger", "ResumeError"]

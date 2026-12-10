@@ -487,6 +487,10 @@ class ProxiedTarget:
         return str(getattr(self._target, "findings_key", ""))
 
     @property
+    def source_digest(self) -> str | None:
+        return getattr(self._target, "source_digest", None)
+
+    @property
     def proxy(self) -> ToolProxy:
         """The proxy the target's tools go through, where a ``tool_result`` route stages its text."""
         return self._proxy

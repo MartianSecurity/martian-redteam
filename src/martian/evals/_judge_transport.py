@@ -37,6 +37,7 @@ from martian.evals._mlflow import (
     parse_model_uri,
     provider_instance,
 )
+from martian.evals._outbound import OUTBOUND
 from martian.evals._pinned_address import AddressPolicy, AddressRefused, pinned_session
 from martian.evals.cache import HIT_KEY
 
@@ -120,15 +121,32 @@ def _no_judgment_received(error: Exception) -> bool:
     return isinstance(error, (requests.exceptions.ConnectionError, requests.exceptions.Timeout, ConnectionError))
 
 
+class RedirectRefused(Exception):
+    """The endpoint answered with a redirect. Following it would send the prompt and the configured
+    headers to an address nobody configured."""
+
+
+def _request_timeout() -> float:
+    """The timeout of the request about to be sent, counted against the run that asked for it
+    (:mod:`martian.evals._outbound`)."""
+    timeout: float = MLFLOW_GATEWAY_ROUTE_TIMEOUT_SECONDS.get()  # type: ignore[no-untyped-call]
+    outbound = OUTBOUND.get()
+    return timeout if outbound is None else outbound.sending(timeout)
+
+
 def _post_chat(endpoint: str, headers: dict[str, str], payload: dict[str, Any]) -> dict[str, Any]:
-    """One chat request, as MLflow's ``send_chat_request`` sends it with no retries, except that an
-    error status keeps the provider's Retry-After, and a timeout or connection failure stays a
+    """One chat request, as MLflow's ``send_chat_request`` sends it with no retries, except that a
+    redirect is not followed, an error status keeps the provider's Retry-After, and a timeout or
+    connection failure stays a
     ``requests`` error. MLflow's helper wraps those in an exception without a status, which the
     retry loop could not tell apart from a failure that must not be retried."""
-    timeout: float = MLFLOW_GATEWAY_ROUTE_TIMEOUT_SECONDS.get()  # type: ignore[no-untyped-call]
     return _chat_reply(
         requests.post(
-            url=endpoint, headers={"Content-Type": "application/json", **headers}, json=payload, timeout=timeout
+            url=endpoint,
+            headers={"Content-Type": "application/json", **headers},
+            json=payload,
+            timeout=_request_timeout(),
+            allow_redirects=False,
         )
     )
 
@@ -139,7 +157,7 @@ def _post_chat_pinned(
     """:func:`_post_chat` over a connection that goes only to an address ``address_policy`` allows,
     the one the endpoint's name resolved to when the connection opened (:mod:`martian.evals._pinned_address`):
     no proxy, no redirect, and a refused address is :class:`AddressRefused`, never a call to the name."""
-    timeout: float = MLFLOW_GATEWAY_ROUTE_TIMEOUT_SECONDS.get()  # type: ignore[no-untyped-call]
+    timeout = _request_timeout()
     with pinned_session(address_policy) as session:
         response = session.post(
             url=endpoint, headers={"Content-Type": "application/json", **headers}, json=payload, timeout=timeout
@@ -149,6 +167,8 @@ def _post_chat_pinned(
 
 def _chat_reply(response: requests.Response) -> dict[str, Any]:
     """The chat completion a provider's reply holds, or the error its status stands for."""
+    if 300 <= response.status_code < 400:
+        raise RedirectRefused
     if response.status_code == 400:
         message = error_text(response)
         raise ChatCompletionError(
@@ -228,6 +248,8 @@ def _litellm_completion(
     messages = [{"role": message.role, "content": message.content} for message in prompt]
 
     def send(*, structured: bool) -> Any:
+        # LiteLLM sends with its own client: the request is counted here, not its timeout or redirects.
+        _request_timeout()
         return invoke_litellm(
             litellm_model=model,
             messages=messages,
@@ -281,6 +303,12 @@ def _provider_failure(
             "judge_provider_address_refused",
             "The endpoint's name resolves to an address this installation does not allow a judge to call. "
             f"Check {address}.",
+        )
+    if isinstance(error, RedirectRefused):
+        return failed(
+            "judge_provider_address",
+            "The endpoint answered with a redirect, which is not followed: it would send the prompt and "
+            f"headers elsewhere. Set {address} to the address that answers.",
         )
     if isinstance(error, NotAChatCompletion):
         return failed("judge_provider_address", f"The address did not answer as a chat endpoint. Check {address}.")
@@ -609,6 +637,9 @@ def invoke_structured[Reply: BaseModel](
                     raise _provider_failure(caller, error, provider, endpoint, setting) from None
                 failures += 1
                 wait = min(asked, _MAX_BACKOFF_SECONDS) if asked is not None else backoff
+            outbound = OUTBOUND.get()
+            if outbound is not None and (left := outbound.remaining()) is not None and wait >= left:
+                raise _provider_failure(caller, error, provider, endpoint, setting) from None
             _sleep(wait)
             retries += 1
 

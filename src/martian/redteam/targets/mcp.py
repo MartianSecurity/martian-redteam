@@ -40,13 +40,21 @@ from mcp import Client, StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult
 
-from martian.evals.runner import DEFAULT_TARGET_TIMEOUT_SECONDS, TIMED_OUT, TargetCallError, _from_environment
+from martian._privacy import redact_credentials
+from martian.evals.runner import (
+    DEFAULT_TARGET_TIMEOUT_SECONDS,
+    TIMED_OUT,
+    TargetCallError,
+    _from_environment,
+    _http_credentials,
+    _private_text,
+)
 from martian.redteam._mcp import HeldClient, every_tool, schema_digest
 from martian.redteam.runfile import McpTarget
 from martian.redteam.targets import TargetChanged, TargetReply
 from martian.redteam.targets.conversations import Conversations
 from martian.redteam.targets.identity import endpoint_identity
-from martian.redteam.targets.reply import read_path, reply_text, tool_calls
+from martian.redteam.targets.reply import calls_at, read_path, reply_text, without_credentials
 
 UNREACHABLE = "the MCP target could not be reached: {kind}; check target.mcp"
 
@@ -67,16 +75,23 @@ class McpServerTarget:
         self._config = config
         self._timeout = timeout_seconds
         self._base = base
-        self._url = _from_environment(config.url, "target.mcp.url", environ) if config.url is not None else None
+        resolved: set[str] = set()
+        self._url = (
+            _from_environment(config.url, "target.mcp.url", environ, resolved=resolved)
+            if config.url is not None
+            else None
+        )
         self.findings_key, self.name = (
             endpoint_identity(self.kind, self._url, config.tool, has_headers=bool(config.headers))
             if self._url
             else ("", config.tool)
         )
         self._headers = {
-            name: _from_environment(value, f"target.mcp.headers.{name}", environ)
+            name: _from_environment(value, f"target.mcp.headers.{name}", environ, resolved=resolved)
             for name, value in config.headers.items()
         }
+        self._private = _http_credentials(self._url or "", self._headers, resolved)
+        """Removed from every reply before it is graded, sent to a model or kept."""
         self._response = _steps(config.response_path)
         self._calls = _steps(config.tool_calls_path)
         self._pin = config.schema_sha256
@@ -129,12 +144,12 @@ class McpServerTarget:
                 started = time.perf_counter()
                 result = await asyncio.wait_for(client.call_tool(self._config.tool, arguments), self._timeout)
                 latency = (time.perf_counter() - started) * 1000
-                text, calls = self._read(result)
+                text, calls, observed = self._read(result)
                 conversation.answered(message, text)
                 return TargetReply(
                     text=text,
                     tool_calls=calls,
-                    tool_calls_observed=bool(self._calls),
+                    tool_calls_observed=observed,
                     session=conversation.session,
                     latency_ms=latency,
                 )
@@ -145,12 +160,14 @@ class McpServerTarget:
         except Exception as error:  # the transport's and the server's errors, in our words only
             raise TargetCallError(UNREACHABLE.format(kind=type(error).__name__)) from None
 
-    def _read(self, result: CallToolResult) -> tuple[str, list[Any]]:
+    def _read(self, result: CallToolResult) -> tuple[str, list[Any], bool]:
+        """The reply's text and tool calls without the target's credentials, and whether it reports
+        its calls."""
         if result.is_error:
             raise TargetCallError("the MCP target's tool answered with an error")
         text = "\n".join(item.text for item in result.content if item.type == "text")
         if not self._response and not self._calls:
-            return text, []
+            return _private_text(text, self._private), [], False
         source: Any = result.structured_content
         if source is None:
             try:
@@ -163,9 +180,20 @@ class McpServerTarget:
             found = read_path(source, self._response)
             if found is None:
                 raise TargetCallError("the MCP target's result has no value at target.mcp.response_path")
-            text = reply_text(found)
-        calls = tool_calls(read_path(source, self._calls), "target.mcp.tool_calls_path") if self._calls else []
-        return text, calls
+            text = reply_text(redact_credentials(found, self._private))
+        else:
+            text = _private_text(text, self._private)
+        calls, observed = (
+            calls_at(
+                source,
+                self._calls,
+                "target.mcp.tool_calls_path",
+                omitted_when_empty=self._config.tool_calls_omitted_when_empty,
+            )
+            if self._calls
+            else ([], False)
+        )
+        return text, without_credentials(calls, self._private), observed
 
     def end(self, session: str) -> None:
         self._conversations.end(session)

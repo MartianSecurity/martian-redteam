@@ -73,6 +73,10 @@ incomplete historical accounting. If required usage is missing, `budget.stop_rea
 report treat this as a failure. A stored re-judge records its separate accounting under
 `budget.rejudge_budget`.
 
+`budget.model_requests` in the same records counts the requests the SDK's own attacker and judge
+models sent, retries included, which can be more than `spent`'s calls
+([budget](redteam-run-file.md#budget)).
+
 ### Outcomes
 
 `outcomes` counts the attack attempts:

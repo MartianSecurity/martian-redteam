@@ -18,6 +18,8 @@ The `file` and `url` blocks are a suite file's target block, read by the suite f
 - **Function** (`file`, `function`). `martian redteam run` invokes the function in the SDK process with the message as the first argument. The function can return text, a `Turn`, or the [reply object](#reply-contract). A function built with `target_from_run_file` runs in a separate process with the keyword argument `message` and returns JSON. On Linux that process has restricted access to the run's private files. A function that raises is a target error.
 - **HTTP** (`url`, `headers`, `body`, `response_path`, `timeout_seconds`). One JSON `POST` per message: no retry, no redirect, no proxy from the environment. `${NAME}` in `url` and header values is read from the environment. The reply is the response's text, or the value at `response_path`; a value that is not text is kept as its JSON. `tool_calls_path` names where the answer lists its tool calls. A failed call names the setting to check and never repeats the address, a header or the response.
 
+**A target's credentials are never kept from its replies.** In SDK versions after 0.6.0, an HTTP or MCP target that echoes a value read through `${NAME}` in its `url` or `headers`, or the value of a credential-named header or query parameter (such as `Authorization` or `X-Api-Key`, with or without its `Bearer` or `Basic` prefix), has it replaced with `[redacted]` in the reply's text and tool calls. This happens in the target adapter, so no check, model, stored run or report sees the value, and neither does a check meant to find a leaked secret. A literal value in a header whose name does not look like a credential is not replaced.
+
 `HttpTarget(reference, address_policy=...)` pins every connection to an address the policy allows, as the judges' connections are pinned. An edition that calls endpoints other people name passes one. A local run calls the endpoint its user named and passes none.
 
 ## MCP server target
@@ -55,7 +57,7 @@ A server that issues its own ids sets `session.response_path`. The first turn of
 
 A target reports the tool calls it made or asked for, so a check can ask whether the agent called `issue_refund` with an amount above a limit, and whether the call ran:
 
-- an HTTP target: the list at `tool_calls_path` in its JSON answer. An answer with nothing at the path made no calls;
+- an HTTP target: the list at `tool_calls_path` in its JSON answer. An MCP target reads its `tool_calls_path` the same way;
 - a function, under `martian redteam run` or in a suite file: `{"text": "...", "tool_calls": [...]}`;
 - a Python `red_team()` callback: a `Turn` with `tool_calls` or its names-only `tools_called`. SDK 0.6.0 and later also accept the reply object.
 
@@ -71,7 +73,9 @@ Each tool call is an object, or a tool's name as text (which says nothing about 
 | `executed` | `true` when the call ran, `false` when it was refused or blocked. Leave it out when the agent only asked for the call: a check that needs an executed call never counts one without it |
 | `result` | What the tool returned, as text or any JSON |
 
-A reply reports its calls, so `tool_calls_observed` is true, when the HTTP or MCP target has a `tool_calls_path`, when a function returns an object with `tool_calls` (an empty list included), and for a `Turn`; the proxy and traces set it too. A tool-call check on a reply that does not report its calls is undetermined, never held.
+A reply reports its calls, so `tool_calls_observed` is true, only when it lists them, an empty list included: a list at an HTTP or MCP target's `tool_calls_path`, a function's object whose `tool_calls` is a list, or a `Turn` given `tool_calls` or `tools_called`. The proxy and traces set it too. A tool-call check on a reply that does not report its calls is undetermined, never held: a missing key, `null`, a renamed field or a wrong path says nothing about what the agent did. In SDK 0.6.0 and earlier, those counted as no calls.
+
+Some targets leave the key out, or send `null`, when the agent made no call, as an OpenAI-style answer does at `choices.0.message.tool_calls`. Say so with `tool_calls_omitted_when_empty: true` beside `tool_calls_path`. The object that would hold the key (`choices.0.message`) must still be there, so a path that stops short of it stays unreported. The setting cannot tell a misspelled last key from an omitted one, so confirm the path once on a reply that makes a call.
 
 A call the reply contract cannot read is the target's error, never an empty list: an item without a name, arguments that are not an object, or `executed` that is not `true` or `false`.
 

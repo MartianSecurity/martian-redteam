@@ -5,11 +5,20 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 NETWORK_TARGETS = frozenset({"http", "mcp"})
 _ENDPOINT_PREFIX = "endpoint-v1:"
+
+
+def file_digest(file: Path) -> str | None:
+    """A function target file's sha256, or ``None`` when it cannot be read: loading it then fails."""
+    try:
+        return hashlib.sha256(file.read_bytes()).hexdigest()
+    except OSError:
+        return None
 
 
 def identity_digest(*parts: str) -> str:

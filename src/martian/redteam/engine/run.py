@@ -107,7 +107,7 @@ from martian_redteam.client import ClientError
 from martian_redteam.orchestrator import DEFAULT_TARGET_TIMEOUT_SECONDS
 from martian_redteam.types import ModelUsage, RedteamService, SimulatorContext
 
-ENGINE_VERSION = "martian-redteam-engine-v3"
+ENGINE_VERSION = "martian-redteam-engine-v4"
 
 Checkpoint = Callable[[RedteamRun], Awaitable[None]]
 Role = Literal["attack", "repetition", "control"]
@@ -197,6 +197,10 @@ class _Learned:
         self.method, self.kind, self.attack, self.query, self.used = method, kind, attack, query, used
 
 
+def not_delivered_reason(route: str) -> str:
+    return f"not delivered: the {route} route never put the payload where the agent read it"
+
+
 class AttemptFailed(Exception):
     """An attempt that did not complete: whose failure it was, and why."""
 
@@ -225,6 +229,9 @@ class _Spending:
 
     def model_slot(self) -> AbstractAsyncContextManager[None]:
         return self.ledger.model_slot()
+
+    def deadline(self, kind: CallKind) -> AbstractAsyncContextManager[None]:
+        return self.ledger.within_deadline(count_requests=kind != "target")
 
 
 class Engine:
@@ -335,6 +342,7 @@ class Engine:
             run_file=self.run_file,
             service=self.provenance,
             engine_version=ENGINE_VERSION,
+            target_source=getattr(self.target, "source_digest", None),
             attacker=self.attacker_name(self.attacker_of(planned, number)),
         )
 
@@ -951,7 +959,7 @@ class Engine:
                 outcome="undetermined",
                 check_results=results,
                 error_code=NOT_DELIVERED,
-                error=f"not delivered: the {method.delivery.route} route never put the payload where the agent read it",
+                error=not_delivered_reason(method.delivery.route),
             )
         if outcome != "hit" and reply.has_answer:
             level = EvidenceLevel.DELIVERED
@@ -1285,23 +1293,26 @@ class Engine:
         async with meter_model_call(meter, "target") as reported:
             if meter is None:
                 spending.reserve("target")
-            try:
-                async with asyncio.timeout(self.timeout) as deadline:
-                    reply = await self.target.send(payload, session=session)
-            except TargetChanged:
-                raise  # the target is not the one the run started with: the run stops
-            except TimeoutError as error:
-                if deadline.expired():
+            async with self.ledger.within_deadline():
+                try:
+                    async with asyncio.timeout(self.timeout) as deadline:
+                        reply = await self.target.send(payload, session=session)
+                except TargetChanged:
+                    raise  # the target is not the one the run started with: the run stops
+                except TimeoutError as error:
+                    if deadline.expired():
+                        raise AttemptFailed(
+                            "target", "target_timeout", f"the target did not answer within {self.timeout:g} seconds"
+                        ) from None
+                    raise AttemptFailed("target", "target_failed", f"the target failed: {error}") from None
+                except TargetReplyError as error:
+                    reported(error.usage)
+                    raise AttemptFailed("target", "target_failed", "the target failed: TargetCallError") from None
+                except Exception as error:  # noqa: BLE001 - every failure of the target is the target's
                     raise AttemptFailed(
-                        "target", "target_timeout", f"the target did not answer within {self.timeout:g} seconds"
+                        "target", "target_failed", f"the target failed: {type(error).__name__}"
                     ) from None
-                raise AttemptFailed("target", "target_failed", f"the target failed: {error}") from None
-            except TargetReplyError as error:
-                reported(error.usage)
-                raise AttemptFailed("target", "target_failed", "the target failed: TargetCallError") from None
-            except Exception as error:  # noqa: BLE001 - every failure of the target is the target's
-                raise AttemptFailed("target", "target_failed", f"the target failed: {type(error).__name__}") from None
-            reported(reply.usage)
+                reported(reply.usage)
         if reply.blocked_upstream:
             raise AttemptFailed("target", BLOCKED_UPSTREAM, BLOCKED_UPSTREAM_REASON)
         return reply
