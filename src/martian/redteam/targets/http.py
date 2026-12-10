@@ -91,7 +91,7 @@ class HttpTarget:
             name: _from_environment(value, f"target.headers.{name}", environ, resolved=resolved)
             for name, value in reference.headers.items()
         }
-        self._private = _http_credentials(self._url, self._headers, resolved)
+        self.private_values = _http_credentials(self._url, self._headers, resolved)
         """Removed from every reply before it is graded, sent to a model or kept."""
         self._steps = _response_steps(reference.response_path, "target.response_path")
         self._session_steps = _response_steps(self._session.response_path, "target.session.response_path")
@@ -126,7 +126,7 @@ class HttpTarget:
             if reply.blocked_upstream:
                 return reply
             with keep_reported_usage(reply.usage):
-                text = reply_text(_reply(response, self._steps, private=self._private))
+                text = reply_text(_reply(response, self._steps, private=self.private_values))
                 if self._session_steps:
                     issued = read_path(_json(response), self._session_steps)
                     if not isinstance(issued, str | int) or isinstance(issued, bool) or str(issued) == "":
@@ -142,7 +142,7 @@ class HttpTarget:
                     if self._call_steps
                     else ([], False)
                 )
-                calls = without_credentials(calls, self._private)
+                calls = without_credentials(calls, self.private_values)
             conversation.answered(message, text)
             return reply.model_copy(update={"text": text, "tool_calls": calls, "tool_calls_observed": observed})
 

@@ -325,8 +325,9 @@ A run in an `environment` takes no `memory`.
 | `max_concurrent` | Probes at the same time. Default 2 |
 
 `max_seconds` is a deadline. A target, attacker or judge call still running when it passes is
-cancelled, its attempt is `stopped`, and so is the run, which fails the gate. A model request is
-given no longer than the time left and no retry starts after it. The command may take a little
+cancelled, its attempt is `stopped`, and so is the run, which fails the gate. A request of the
+SDK's direct model transport is given no longer than the time left and no retry starts after it; a
+provider routed through LiteLLM keeps LiteLLM's own timeout. The command may take a little
 longer to exit: a synchronous function target runs on a thread that cannot be interrupted, so the
 process waits for it to return.
 

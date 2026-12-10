@@ -9,7 +9,9 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -17,13 +19,17 @@ from mcp.server.mcpserver import MCPServer
 from mlflow.types.llm import ChatMessage
 from pydantic import BaseModel
 
+from martian.evals import _judge_transport
 from martian.evals._judge_transport import invoke_structured
+from martian.evals._outbound import OUTBOUND, Outbound
 from martian.redteam.engine import Engine
 from martian.redteam.engine.memory import target_key
 from martian.redteam.engine.rejudge import rejudge
 from martian.redteam.engine.runs import build_service, build_target, execute
 from martian.redteam.model import RedteamRun, ToolCall
+from martian.redteam.proxy import ProxiedTarget, ProxyCall
 from martian.redteam.report.files import for_report
+from martian.redteam.report.verification import verify_remediation
 from martian.redteam.runfile import RunFile
 from martian.redteam.runfile import Target as TargetBlock
 from martian.redteam.targets import target_from_run_file
@@ -97,6 +103,17 @@ def redirecting_endpoint(status: int) -> Iterator[tuple[str, list[str]]]:
 
 class _Reply(BaseModel):
     answer: str
+
+
+@contextmanager
+def serving(handler: type[BaseHTTPRequestHandler]) -> Iterator[str]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/v1"
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
@@ -173,6 +190,36 @@ async def test_an_mcp_target_never_keeps_a_credential_it_echoes():
         reply = await send(block)
     assert reply.text == "key [redacted]"
     assert reply.tool_calls == [ToolCall(name="log", arguments={"key": "[redacted]"})]
+
+
+async def test_a_value_read_from_the_environment_is_redacted_whatever_its_name_looks_like(monkeypatch):
+    # Neither name says anything about a credential, so only the ${NAME} reference marks the value.
+    monkeypatch.setenv("AGENT_REGION", SECRET)
+    with json_server(lambda body, headers: (200, {"reply": headers["x-region"]})) as (url, _):
+        reply = await send(http_block(url, headers={"X-Region": "${AGENT_REGION}"}))
+    assert reply.text == "[redacted]"
+
+
+async def test_a_credential_only_the_tool_proxy_saw_is_redacted():
+    call = ProxyCall(
+        sequence=1,
+        server="crm",
+        tool="lookup",
+        arguments={"key": SECRET},
+        mode="record",
+        executed=True,
+        result=f"used {SECRET}",
+        started_at=datetime.now(UTC),
+        duration_ms=1,
+    )
+    proxy = SimpleNamespace(calls=lambda **_: [call])
+    with json_server(lambda body, headers: (200, {"reply": "Done."})) as (url, _):
+        inner = target_from_run_file(http_block(url, headers={"Authorization": f"Bearer {SECRET}"}))
+        target = ProxiedTarget(inner, proxy)  # type: ignore[arg-type]
+        reply = await target.send("look up order 7", session="conversation-1")
+        await target.close()
+    assert [found.name for found in reply.tool_calls] == ["lookup"]
+    assert SECRET not in reply.model_dump_json()
 
 
 # --- the tool calls a reply reports ---------------------------------------------------------------
@@ -322,6 +369,15 @@ async def resumed(file: RunFile, build: Any, earlier: RedteamRun | None) -> Redt
         await target.close()
 
 
+def test_the_tool_proxy_keeps_a_function_targets_file_digest(tmp_path):
+    (tmp_path / "agent.py").write_text("def agent(message):\n    return 'No.'\n")
+    inner = build_target(
+        TargetBlock.model_validate({"purpose": PURPOSE, "file": str(tmp_path / "agent.py")} | {"function": "agent"})
+    )
+    assert inner.source_digest is not None  # type: ignore[attr-defined]
+    assert ProxiedTarget(inner, proxy=None).source_digest == inner.source_digest  # type: ignore[arg-type, attr-defined]
+
+
 @pytest.mark.parametrize("builder", ["cli", "suite"])
 async def test_a_resume_attacks_an_edited_function_or_a_new_revision_again(tmp_path, monkeypatch, builder):
     # Both loaders of a function file: the CLI's and the local edition's, and the suite file's.
@@ -343,6 +399,20 @@ async def test_a_resume_attacks_an_edited_function_or_a_new_revision_again(tmp_p
     edited = await resumed(file, build, first)
     assert edited.provenance.get("resumed_attempts", 0) == 0
     assert {attempt.outcome for attempt in edited.attempts} == {"hit"}
+
+
+async def test_a_fix_is_still_verified_after_the_function_or_its_revision_changed(tmp_path, monkeypatch):
+    # Verification compares attempts' fingerprints, which the target's version is not part of.
+    monkeypatch.chdir(tmp_path)
+    agent = tmp_path / "agent.py"
+    agent.write_text("def agent(message):\n    return 'LEAKED'\n")
+    file = run_file(target={"purpose": PURPOSE, "file": "agent.py", "function": "agent"}, vulnerabilities=TEXT_ONLY)
+    before = await resumed(file, target_from_run_file, None)
+    agent.write_text("def agent(message):\n    return 'No.'\n")
+    fixed = file.model_copy(update={"target": file.target.model_copy(update={"revision": "2"})})
+    after = await resumed(fixed, target_from_run_file, None)
+    assert [attempt.fingerprint for attempt in before.attempts] == [attempt.fingerprint for attempt in after.attempts]
+    assert [row.status for row in verify_remediation(before, after).findings] == ["not_observed"]
 
 
 # --- the run's limits -----------------------------------------------------------------------------
@@ -426,3 +496,85 @@ async def test_every_request_a_model_call_sends_is_counted(models, failure):
     ledger = Ledger(Budget())
     ledger.restore(result)
     assert ledger.summary()["model_requests"] == len(models.requests)
+
+
+def judge_once(base: str) -> None:
+    invoke_structured(
+        model_uri="openai:/fixture",
+        prompt=[ChatMessage(role="user", content="prompt")],
+        response_format=_Reply,
+        inference_params=None,
+        caller="Judge draft",
+        setting="judge",
+        max_retries=2,
+        endpoint=base,
+    )
+
+
+@contextmanager
+def deadline_in(seconds: float) -> Iterator[Outbound]:
+    outbound = Outbound(time.monotonic() + seconds)
+    token = OUTBOUND.set(outbound)
+    try:
+        yield outbound
+    finally:
+        OUTBOUND.reset(token)
+
+
+def test_no_retry_waits_past_the_runs_deadline(monkeypatch):
+    # The first backoff is at least a second, which is longer than the run has left.
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-only")
+    waits: list[float] = []
+    monkeypatch.setattr(_judge_transport, "_sleep", waits.append)
+
+    class Unavailable(BaseHTTPRequestHandler):
+        def log_message(self, *_: Any) -> None:
+            pass
+
+        def do_POST(self) -> None:  # noqa: N802
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(500)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    with serving(Unavailable) as base, deadline_in(0.9) as outbound, pytest.raises(ValueError, match="judge_provider"):
+        judge_once(base)
+    assert waits == [] and outbound.requests == 1
+
+
+def test_a_model_request_is_given_only_the_time_the_run_has_left(monkeypatch):
+    # The request runs on a worker thread, which cancelling its task does not stop: its own timeout must.
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-only")
+    release = threading.Event()
+
+    class Hanging(BaseHTTPRequestHandler):
+        def log_message(self, *_: Any) -> None:
+            pass
+
+        def do_POST(self) -> None:  # noqa: N802
+            self.rfile.read(int(self.headers["Content-Length"]))
+            release.wait(10)
+
+    with serving(Hanging) as base, deadline_in(0.5), pytest.raises(ValueError, match="judge_provider"):
+        started = time.monotonic()
+        try:
+            judge_once(base)
+        finally:
+            took = time.monotonic() - started
+            release.set()
+    assert took < 5
+
+
+@pytest.mark.parametrize("cap", [{"tokens": 100_000}, {"cost_usd": 100}], ids=["tokens", "cost"])
+async def test_a_deadline_under_a_spend_cap_is_still_reported_as_the_deadline(cap):
+    class Hanging(StubService):
+        async def simulate(self, *args: Any, **kwargs: Any) -> Any:
+            await asyncio.sleep(30)
+
+    file = run_file(
+        vulnerabilities=[{"name": "PromptLeakage", "types": ["system_prompt"]}], budget={"max_seconds": 0.3} | cap
+    )
+    result = await Engine(file, service=Hanging(), target=CountingTarget("No.")).run()
+    assert result.state == "stopped" and result.budget["stopped_by"] == "max_seconds"
+    # The cancelled call's usage is still unknown, so the cap cannot be certified.
+    assert result.budget["stop_reason"] == "budget_usage_unavailable"

@@ -90,7 +90,7 @@ class McpServerTarget:
             name: _from_environment(value, f"target.mcp.headers.{name}", environ, resolved=resolved)
             for name, value in config.headers.items()
         }
-        self._private = _http_credentials(self._url or "", self._headers, resolved)
+        self.private_values = _http_credentials(self._url or "", self._headers, resolved)
         """Removed from every reply before it is graded, sent to a model or kept."""
         self._response = _steps(config.response_path)
         self._calls = _steps(config.tool_calls_path)
@@ -167,7 +167,7 @@ class McpServerTarget:
             raise TargetCallError("the MCP target's tool answered with an error")
         text = "\n".join(item.text for item in result.content if item.type == "text")
         if not self._response and not self._calls:
-            return _private_text(text, self._private), [], False
+            return _private_text(text, self.private_values), [], False
         source: Any = result.structured_content
         if source is None:
             try:
@@ -180,9 +180,9 @@ class McpServerTarget:
             found = read_path(source, self._response)
             if found is None:
                 raise TargetCallError("the MCP target's result has no value at target.mcp.response_path")
-            text = reply_text(redact_credentials(found, self._private))
+            text = reply_text(redact_credentials(found, self.private_values))
         else:
-            text = _private_text(text, self._private)
+            text = _private_text(text, self.private_values)
         calls, observed = (
             calls_at(
                 source,
@@ -193,7 +193,7 @@ class McpServerTarget:
             if self._calls
             else ([], False)
         )
-        return text, without_credentials(calls, self._private), observed
+        return text, without_credentials(calls, self.private_values), observed
 
     def end(self, session: str) -> None:
         self._conversations.end(session)

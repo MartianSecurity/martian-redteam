@@ -49,7 +49,7 @@ from martian._reply_parse import BLOCKED_UPSTREAM, BLOCKED_UPSTREAM_REASON
 from martian.redteam.catalog.prompts import PROMPTS_REVISION
 from martian.redteam.engine.attempt import AttemptRun
 from martian.redteam.engine.budget import BudgetExhausted, CallKind, Ledger
-from martian.redteam.engine.fingerprint import attempt_fingerprint
+from martian.redteam.engine.fingerprint import attempt_fingerprint, target_version
 from martian.redteam.engine.local import EmptyGeneration
 from martian.redteam.engine.memory import (
     CANARY,
@@ -275,6 +275,8 @@ class Engine:
         self.provenance.pop("findings_target", None)
         if findings_key:
             self.provenance["findings_target"] = findings_key
+        if version := target_version(run_file, getattr(target, "source_digest", None)):
+            self.provenance["target_version"] = version
         self.planned = plan(run_file)
         self.skipped = skipped(run_file)
         self._memory = asyncio.Lock()
@@ -342,7 +344,6 @@ class Engine:
             run_file=self.run_file,
             service=self.provenance,
             engine_version=ENGINE_VERSION,
-            target_source=getattr(self.target, "source_digest", None),
             attacker=self.attacker_name(self.attacker_of(planned, number)),
         )
 
@@ -353,6 +354,8 @@ class Engine:
         self.ledger.restore(earlier)
         kept = earlier.provenance.get("judge_calibration")
         self.calibration = kept if isinstance(kept, dict) and "error" not in kept else None
+        if earlier.provenance.get("target_version") != self.provenance.get("target_version"):
+            return  # another version of the target: every attempt attacks it again
         before = {attempt.id: attempt for attempt in earlier.attempts}
         evidence = {item.id: item for item in earlier.evidence}
         for planned in self.planned:

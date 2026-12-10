@@ -149,12 +149,16 @@ class Ledger:
         return used
 
     def _stop_for_missing_usage(self) -> None:
+        limit: BudgetLimit
         if self.budget.tokens is not None and self.usage[_TOKEN_USAGE] != 0:
-            self.stopped_by = "tokens"
+            limit = "tokens"
         elif self.budget.cost_usd is not None and self.usage[_COST_USAGE] != 0:
-            self.stopped_by = "cost_usd"
+            limit = "cost_usd"
         else:
             return
+        # A call the deadline cancelled has no usage either: the run still stopped for its time.
+        if self.stopped_by != "max_seconds":
+            self.stopped_by = limit
         self.stop_reason = BUDGET_USAGE_UNAVAILABLE
 
     @staticmethod
