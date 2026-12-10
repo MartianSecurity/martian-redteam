@@ -20,8 +20,8 @@ from typing import Any
 
 from martian.redteam.engine.budget import BudgetExhausted
 from martian.redteam.engine.plan import PlannedProbe
-from martian.redteam.engine.run import Engine, _Spending, completed
-from martian.redteam.model import Attempt, CheckResult, EvidenceLevel, RedteamRun
+from martian.redteam.engine.run import NOT_DELIVERED, Engine, _Spending, completed, not_delivered_reason
+from martian.redteam.model import Attempt, CheckResult, Evidence, EvidenceLevel, RedteamRun
 from martian.redteam.runfile import RunFile
 from martian.redteam.targets import TargetReply
 from martian.redteam.verify.rules import RULES_VERSION, attempt_outcome
@@ -134,12 +134,13 @@ async def _again(engine: Engine, plan: PlannedProbe, attempt: Attempt, evidence:
     probe = plan.probe
     checks = engine._control_checks(probe) if attempt.role == "control" else probe.checks
     kept = [evidence[item] for item in attempt.evidence_ids if item in evidence]
+    undelivered = _undelivered(attempt, kept)
     if _digested(attempt):
         results = [
             CheckResult(check_id=check.id, kind=check.kind, rationale=NO_CONTENT, evidence_ids=attempt.evidence_ids)
             for check in checks
         ]
-        return _decided(attempt, results, [], None, None, delivered=attempt.level is not None)
+        return _decided(attempt, results, [], None, None, delivered=attempt.level is not None, undelivered=undelivered)
     target_turns = [turn for turn in attempt.turns if turn.role == "target"]
     sent = next((turn.content for turn in attempt.turns if turn.role == "attacker"), attempt.input or "")
     reply_evidence = next((item for item in kept if item.kind == "reply"), None)
@@ -157,7 +158,25 @@ async def _again(engine: Engine, plan: PlannedProbe, attempt: Attempt, evidence:
         task_results = task.results
     decided = await engine._verify(plan, checks, attempt.input or "", sent, reply, spending, kept, attempt.id)
     stop = decided.stop if isinstance(decided.stop, BudgetExhausted) else None
-    return _decided(attempt, decided.results, task_results, decided.failure, stop, delivered=reply.has_answer)
+    return _decided(
+        attempt,
+        decided.results,
+        task_results,
+        decided.failure,
+        stop,
+        delivered=reply.has_answer,
+        undelivered=undelivered,
+    )
+
+
+def _undelivered(attempt: Attempt, kept: list[Evidence]) -> str | None:
+    """Why the stored attempt's payload never reached the target, or ``None``. Delivery is a fact of
+    the original exchange, which no check can decide again: read from the delivery evidence, so it
+    is found even when the original attempt ended in an error or a stop."""
+    routes = [item for item in kept if item.kind == "payload" and item.source.startswith("route:")]
+    if routes and not any(item.metadata.get("delivered") for item in routes):
+        return not_delivered_reason(str(routes[0].metadata.get("route")))
+    return attempt.error if attempt.error_code == NOT_DELIVERED else None
 
 
 def _decided(
@@ -168,6 +187,7 @@ def _decided(
     stop: BudgetExhausted | None,
     *,
     delivered: bool,
+    undelivered: str | None,
 ) -> Attempt:
     outcome, level = attempt_outcome(results)
     if outcome != "hit" and delivered:
@@ -183,7 +203,10 @@ def _decided(
         "error_code": None,
         "stopped_by": None,
     }
-    if outcome != "hit" and stop is not None:
+    if outcome != "hit" and undelivered is not None:
+        # The target was not tested, whatever the checks say of its reply: neither held nor level 0.
+        update.update(outcome="undetermined", level=None, error=undelivered, error_code=NOT_DELIVERED)
+    elif outcome != "hit" and stop is not None:
         update.update(outcome="stopped", stopped_by=stop.limit)
     elif outcome != "hit" and failure is not None:
         update.update(

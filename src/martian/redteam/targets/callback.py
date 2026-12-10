@@ -33,6 +33,7 @@ from typing import Any
 from martian.evals.conversations import HISTORY, SESSION_ID
 from martian.redteam.targets import TargetReply
 from martian.redteam.targets.conversations import Conversations
+from martian.redteam.targets.identity import file_digest
 from martian.redteam.targets.reply import REPLY_KEYS, reply_from
 from martian_redteam.callback import TargetCallback, invoke_callback
 from martian_redteam.types import Turn
@@ -58,6 +59,8 @@ class CallbackTarget:
         except (TypeError, ValueError):
             parameters = {}  # type: ignore[assignment]
         self._takes = tuple(name for name in (SESSION_ID, HISTORY) if name in parameters)
+        self.source_digest: str | None = None
+        """A function file's digest (:func:`function_target`); a callable given directly has none."""
         self._conversations = Conversations()
 
     @property
@@ -105,11 +108,16 @@ class CallbackTarget:
 
 
 def function_target(file: str | Path, function: str = "target", *, executor: Executor | None = None) -> CallbackTarget:
-    """The function ``function`` of the Python file ``file``, loaded once, as a target."""
+    """The function ``function`` of the Python file ``file``, loaded once, as a target. Its
+    ``source_digest`` is the file as loaded, so a resumed run attacks a changed function again."""
     from martian_redteam.runner import _load_callback
 
+    digest = file_digest(Path(file))
+
     callback: Callable[..., Any] = _load_callback(str(file), function)
-    return CallbackTarget(callback, kind="function", name=f"{Path(file).name}:{function}", executor=executor)
+    target = CallbackTarget(callback, kind="function", name=f"{Path(file).name}:{function}", executor=executor)
+    target.source_digest = digest
+    return target
 
 
 __all__ = ["CallbackTarget", "function_target"]

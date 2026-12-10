@@ -30,7 +30,7 @@ from martian.evals.isolation import TargetProcess, TargetRaised
 from martian.evals.runner import TargetCallError, TargetRef
 from martian.redteam.targets import TargetReply
 from martian.redteam.targets.conversations import Conversations
-from martian.redteam.targets.identity import identity_digest
+from martian.redteam.targets.identity import file_digest, identity_digest
 from martian.redteam.targets.reply import reply_from
 
 MESSAGE = "message"
@@ -50,6 +50,8 @@ class FunctionTarget:
         self._function = reference.function
         self.name = f"{self._file.name}:{self._function}"
         self.findings_key = identity_digest(self.kind, abspath(self._file), self._function)
+        self.source_digest = file_digest(self._file)
+        """The file's content as the run started, so a resumed run attacks a changed function again."""
         self._timeout = reference.timeout_seconds
         self._private = list(private)
         self._process: TargetProcess | None = None

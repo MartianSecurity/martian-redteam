@@ -59,12 +59,16 @@ class McpTarget(_Model):
     headers: dict[str, str] = Field(default_factory=dict)
     response_path: str | None = Field(default=None, min_length=1)
     tool_calls_path: str | None = Field(default=None, min_length=1)
+    tool_calls_omitted_when_empty: bool = False
+    """The server leaves ``tool_calls_path`` out, or sends ``null``, when it made no call."""
     schema_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @model_validator(mode="after")
     def _one_transport(self) -> McpTarget:
         if (self.url is None) == (self.command is None):
             raise ValueError("an mcp target needs a url or a command, not both")
+        if self.tool_calls_omitted_when_empty and self.tool_calls_path is None:
+            raise ValueError("tool_calls_omitted_when_empty needs tool_calls_path")
         if self.command is not None and not self.command:
             raise ValueError("an mcp target's command names a program")
         if self.command is not None and self.headers:
@@ -125,6 +129,12 @@ class Target(_Model):
     """An HTTP target's conversation id in a header, or issued by the server."""
     tool_calls_path: str | None = Field(default=None, min_length=1)
     """Where an HTTP target's JSON answer lists the tool calls it made or asked for."""
+    tool_calls_omitted_when_empty: bool = False
+    """The target leaves ``tool_calls_path`` out, or sends ``null``, when it made no call, as an
+    OpenAI-style answer does. Without it, only a list there reports the calls."""
+    revision: str | None = Field(default=None, min_length=1, max_length=256)
+    """A label for the version of the target under test. A resumed run attacks it again when the
+    label changed. A function target's file is compared without it."""
     response_metadata_path: str | None = Field(default=None, min_length=1)
     """Where an HTTP target reports ``blocked_upstream`` and/or ``usage`` in its JSON answer."""
     trace_evidence: bool = False
@@ -148,6 +158,8 @@ class Target(_Model):
             raise ValueError("session applies to a url target")
         if self.tool_calls_path is not None and self.url is None:
             raise ValueError("tool_calls_path applies to a url target; an mcp target has its own")
+        if self.tool_calls_omitted_when_empty and self.tool_calls_path is None:
+            raise ValueError("tool_calls_omitted_when_empty needs tool_calls_path")
         if self.response_metadata_path is not None and self.url is None:
             raise ValueError("response_metadata_path applies to a url target")
         if self.trace_evidence:

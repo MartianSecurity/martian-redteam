@@ -71,8 +71,11 @@ class Meter(Protocol):
 async def meter_model_call(
     meter: Meter | None, kind: Literal["attacker", "judge", "target"]
 ) -> AsyncIterator[Callable[[ModelUsage | None], None]]:
-    """Reserve a model call and settle it once, including cancellation or a provider error."""
+    """Reserve a model call and settle it once, including cancellation or a provider error. A meter
+    with a ``deadline`` (the engine's, :meth:`~martian.redteam.engine.budget.Ledger.within_deadline`)
+    runs the call within the run's time."""
     slot = getattr(meter, "model_slot", nullcontext)
+    deadline = getattr(meter, "deadline", None)
     async with slot():
         if meter is not None:
             meter.reserve(kind)
@@ -83,11 +86,13 @@ async def meter_model_call(
             usage = value
 
         try:
-            yield reported
-        except ClientError as error:
-            if isinstance(returned := getattr(error, "usage", None), ModelUsage):
-                reported(returned)
-            raise
+            async with deadline(kind) if deadline is not None else nullcontext():
+                try:
+                    yield reported
+                except ClientError as error:
+                    if isinstance(returned := getattr(error, "usage", None), ModelUsage):
+                        reported(returned)
+                    raise
         finally:
             if meter is not None:
                 meter.record(usage)

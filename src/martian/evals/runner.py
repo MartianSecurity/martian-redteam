@@ -1001,10 +1001,21 @@ def _expand(text: str, setting: str, value_of: Callable[[str], str | None], sour
     return _ENV_REFERENCE.sub(value, text)
 
 
-def _from_environment(text: str, setting: str, environ: Mapping[str, str] | None = None) -> str:
+def _from_environment(
+    text: str, setting: str, environ: Mapping[str, str] | None = None, *, resolved: set[str] | None = None
+) -> str:
     """Replace ${NAME} with the environment's value, ``environ`` or the process's. The suite file
-    itself holds no secrets."""
-    return _expand(text, setting, (os.environ if environ is None else environ).get, "the environment variable")
+    itself holds no secrets. Each value read is added to ``resolved``, which a target never retains
+    from a reply (:func:`_http_credentials`)."""
+    source = os.environ if environ is None else environ
+
+    def value_of(name: str) -> str | None:
+        value = source.get(name)
+        if value and resolved is not None:
+            resolved.add(value)
+        return value
+
+    return _expand(text, setting, value_of, "the environment variable")
 
 
 def _status_reason(response: httpx.Response) -> str:
@@ -1108,11 +1119,16 @@ def _unreachable(error: httpx.HTTPError) -> TargetCallError:
 
 
 def _reply_text(response: httpx.Response, private: tuple[str, ...]) -> str:
-    text = response.text
+    return _private_text(response.text, private, response.json)
+
+
+def _private_text(text: str, private: tuple[str, ...], decode: Callable[[], Any] | None = None) -> str:
+    """``text`` with every credential removed. Text that is JSON is read first (``decode``, else
+    ``json.loads``), so a credential the target escaped is found too."""
     if not private:
         return text
     try:
-        decoded = response.json()
+        decoded = decode() if decode is not None else json.loads(text)
         clean = redact_credentials(decoded, private)
     except ValueError:
         return redact_credential_text(text, private)

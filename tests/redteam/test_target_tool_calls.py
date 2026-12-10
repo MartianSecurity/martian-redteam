@@ -217,7 +217,7 @@ def test_an_unreadable_callback_reply_keeps_known_usage():
     assert caught.value.usage == ModelUsage(cost_usd=0.02)
 
 
-async def test_an_http_answer_without_the_tool_calls_path_has_no_calls():
+async def test_an_http_answer_without_the_tool_calls_path_does_not_report_them():
     with json_server(lambda body, headers: (200, {"reply": "No refund."})) as (url, _):
         target = target_from_run_file(
             TargetBlock(
@@ -231,8 +231,8 @@ async def test_an_http_answer_without_the_tool_calls_path_has_no_calls():
         reply = await target.send("refund order 7")
         await target.close()
     assert reply.tool_calls == []
-    # The answer reports its calls at the path, and named none: an observed empty list.
-    assert reply.tool_calls_observed is True
+    # Nothing is at the path: the answer does not say whether the agent made a call.
+    assert reply.tool_calls_observed is False
 
 
 def test_tool_calls_path_applies_to_a_url_target_only(tmp_path: Path):

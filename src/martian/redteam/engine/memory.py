@@ -74,11 +74,15 @@ def objective_key(probe: Probe) -> str:
 
 
 def target_key(block: Any) -> str:
-    """The target's fingerprint: a digest of its run-file block without its headers and timeout, so
-    a changed key or timeout is the same target."""
-    data = block.model_dump(mode="json", exclude={"headers", "timeout_seconds"})
+    """The target's fingerprint: a digest of its run-file block without its headers, timeout,
+    revision and how its replies leave out tool calls, so a changed key, timeout or version is the
+    same target."""
+    data = block.model_dump(
+        mode="json", exclude={"headers", "timeout_seconds", "revision", "tool_calls_omitted_when_empty"}
+    )
     if isinstance(data.get("mcp"), dict):
         data["mcp"].pop("headers", None)
+        data["mcp"].pop("tool_calls_omitted_when_empty", None)
     text = json.dumps(data, sort_keys=True, separators=(",", ":"))
     return "t-" + hashlib.sha256(text.encode()).hexdigest()[:16]
 

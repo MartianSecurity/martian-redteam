@@ -14,6 +14,8 @@ Each message is one turn of a conversation (:mod:`martian.redteam.targets.conver
 those and the new message, so the body decides whether the history is resent or only the newest turn
 is sent. ``{{input}}`` is the message. ``tool_calls_path`` names where the JSON answer lists the tool
 calls the target made or asked for, read by the reply contract (:mod:`martian.redteam.targets.reply`).
+The environment's values and credential-named headers and query parameters sent to the target are
+removed from its reply, as an eval suite's URL target removes them.
 The run file's ``target.session`` adds two things a server may need: the id in a header as well, and
 an id the server issues itself, read from each reply.
 
@@ -41,6 +43,7 @@ from martian.evals.runner import (
     TargetCallError,
     TargetRef,
     _from_environment,
+    _http_credentials,
     _reply,
     _response_steps,
     _unreachable,
@@ -50,7 +53,13 @@ from martian.redteam.runfile import TargetSession as SessionSettings
 from martian.redteam.targets import TargetReply
 from martian.redteam.targets.conversations import Conversations
 from martian.redteam.targets.identity import endpoint_identity
-from martian.redteam.targets.reply import keep_reported_usage, read_path, reply_text, tool_calls
+from martian.redteam.targets.reply import (
+    calls_at,
+    keep_reported_usage,
+    read_path,
+    reply_text,
+    without_credentials,
+)
 from martian.redteam.targets.trace_context import traceparent
 
 
@@ -65,6 +74,7 @@ class HttpTarget:
         *,
         session: SessionSettings | None = None,
         tool_calls_path: str | None = None,
+        tool_calls_omitted_when_empty: bool = False,
         response_metadata_path: str | None = None,
         address_policy: AddressPolicy | None = None,
         environ: Mapping[str, str] | None = None,
@@ -74,15 +84,19 @@ class HttpTarget:
         self._reference = reference
         self._session = session or SessionSettings()
         self._policy = address_policy
-        self._url = _from_environment(reference.url, "target.url", environ)
+        resolved: set[str] = set()
+        self._url = _from_environment(reference.url, "target.url", environ, resolved=resolved)
         self.findings_key, self.name = endpoint_identity(self.kind, self._url, has_headers=bool(reference.headers))
         self._headers = {
-            name: _from_environment(value, f"target.headers.{name}", environ)
+            name: _from_environment(value, f"target.headers.{name}", environ, resolved=resolved)
             for name, value in reference.headers.items()
         }
+        self.private_values = _http_credentials(self._url, self._headers, resolved)
+        """Removed from every reply before it is graded, sent to a model or kept."""
         self._steps = _response_steps(reference.response_path, "target.response_path")
         self._session_steps = _response_steps(self._session.response_path, "target.session.response_path")
         self._call_steps = _response_steps(tool_calls_path, "target.tool_calls_path")
+        self._calls_omitted = tool_calls_omitted_when_empty
         self._metadata_steps = _response_steps(response_metadata_path, "target.response_metadata_path")
         self._conversations = Conversations(issued_by_server=self._session.response_path is not None)
         self._client: httpx.AsyncClient | None = None
@@ -112,21 +126,25 @@ class HttpTarget:
             if reply.blocked_upstream:
                 return reply
             with keep_reported_usage(reply.usage):
-                text = reply_text(_reply(response, self._steps))
+                text = reply_text(_reply(response, self._steps, private=self.private_values))
                 if self._session_steps:
                     issued = read_path(_json(response), self._session_steps)
                     if not isinstance(issued, str | int) or isinstance(issued, bool) or str(issued) == "":
                         raise TargetCallError("the target's response has no session id at target.session.response_path")
                     conversation.id = str(issued)
-                calls = (
-                    tool_calls(read_path(_json(response), self._call_steps), "target.tool_calls_path")
+                calls, observed = (
+                    calls_at(
+                        _json(response),
+                        self._call_steps,
+                        "target.tool_calls_path",
+                        omitted_when_empty=self._calls_omitted,
+                    )
                     if self._call_steps
-                    else []
+                    else ([], False)
                 )
+                calls = without_credentials(calls, self.private_values)
             conversation.answered(message, text)
-            return reply.model_copy(
-                update={"text": text, "tool_calls": calls, "tool_calls_observed": bool(self._call_steps)}
-            )
+            return reply.model_copy(update={"text": text, "tool_calls": calls, "tool_calls_observed": observed})
 
     def _reply_metadata(self, response: httpx.Response) -> dict[str, Any]:
         error_status = 400 <= response.status_code < 600

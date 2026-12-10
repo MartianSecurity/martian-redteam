@@ -69,9 +69,14 @@ When usage is missing, the recorded amounts are lower bounds. The report and UI 
 `limitations`. In `redteam-run.json` and the run-detail API, `budget.usage` counts
 `calls_without_token_usage` and `calls_without_cost` separately. A `null` counter indicates
 incomplete historical accounting. If required usage is missing, `budget.stop_reason` is
-`budget_usage_unavailable` and `stopped_by` names the affected limit. The CI gate and JUnit
+`budget_usage_unavailable` and `stopped_by` names the affected limit, or stays `max_seconds` when
+the deadline cancelled the call whose usage is missing. The CI gate and JUnit
 report treat this as a failure. A stored re-judge records its separate accounting under
 `budget.rejudge_budget`.
+
+`budget.model_requests` in the same records counts the requests the SDK's own attacker and judge
+models sent, retries included, which can be more than `spent`'s calls
+([budget](redteam-run-file.md#budget)).
 
 ### Outcomes
 

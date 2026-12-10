@@ -31,6 +31,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
+from martian._privacy import redact_credentials
 from martian._reply_parse import REPLY_KEYS, ParsedToolCall, parse_tool_call, parse_tool_calls, reply_text
 from martian.evals._digits import ascii_digits
 from martian.evals.runner import TargetCallError
@@ -98,11 +99,41 @@ def tool_calls(value: Any, where: str = "tool_calls") -> list[ToolCall]:
         raise TargetCallError(str(error)) from None
 
 
+def calls_at(
+    source: Any, steps: Sequence[str], where: str, *, omitted_when_empty: bool = False
+) -> tuple[list[ToolCall], bool]:
+    """The tool calls at ``steps`` in ``source``, and whether the reply reports them. Only a list
+    reports them, an empty one included: a reply with nothing there, or ``null``, may have made calls
+    it did not tell, so a check for a call cannot say it made none. A target that leaves the key out,
+    or sends ``null``, when it made no call says so (``omitted_when_empty``); the object that would
+    hold the key must still be there, so a wrong path is not read as no calls."""
+    found = read_path(source, steps)
+    if found is not None:
+        return tool_calls(found, where), True
+    return [], omitted_when_empty and isinstance(read_path(source, steps[:-1]), dict)
+
+
+def without_credentials(calls: Sequence[ToolCall], private: tuple[str, ...]) -> list[ToolCall]:
+    """``calls`` with the target's own credentials removed from everything the target wrote."""
+    if not private:
+        return list(calls)
+    return [
+        call.model_copy(
+            update={
+                name: redact_credentials(getattr(call, name), private)
+                for name in ("name", "arguments", "call_id", "result")
+            }
+        )
+        for call in calls
+    ]
+
+
 def reply_from(value: Any, *, session: str | None = None, latency_ms: float | None = None) -> TargetReply:
     """What a function or a callback returned, as a reply: text; an object with ``text`` and
     ``tool_calls`` or reply metadata; a version 0.2 ``Turn``; or a ``TargetReply``. Any other value is
-        the text of its JSON, with no tool calls. A ``Turn``, or an object with ``tool_calls`` (even an
-        empty list), reports its calls: ``tool_calls_observed`` is true."""
+    the text of its JSON, with no tool calls. A ``Turn`` given ``tool_calls`` or ``tools_called``, or
+    an object whose ``tool_calls`` is a list, reports its calls (an empty list included):
+    ``tool_calls_observed`` is true."""
     from martian_redteam.types import Turn
 
     update: dict[str, Any] = {"session": session, "latency_ms": latency_ms}
@@ -116,7 +147,7 @@ def reply_from(value: Any, *, session: str | None = None, latency_ms: float | No
         return TargetReply(
             text=value.content,
             tool_calls=calls,
-            tool_calls_observed=True,
+            tool_calls_observed=bool(calls) or bool({"tool_calls", "tools_called"} & value.model_fields_set),
             blocked_upstream=value.blocked_upstream,
             usage=value.usage,
             **update,
@@ -124,7 +155,7 @@ def reply_from(value: Any, *, session: str | None = None, latency_ms: float | No
     if isinstance(value, Mapping) and isinstance(value.get("text"), str) and set(value) <= REPLY_KEYS:
         reply = TargetReply(
             text=value["text"],
-            tool_calls_observed="tool_calls" in value,
+            tool_calls_observed=value.get("tool_calls") is not None,
             blocked_upstream=value.get("blocked_upstream", False),
             usage=value.get("usage"),
             **update,

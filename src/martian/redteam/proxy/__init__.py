@@ -64,7 +64,7 @@ from martian.redteam.model import Evidence, ToolCall
 from martian.redteam.runfile import ProxiedServer
 from martian.redteam.targets import Target, TargetReply
 from martian.redteam.targets.conversations import conversation_id
-from martian.redteam.targets.reply import with_observed
+from martian.redteam.targets.reply import with_observed, without_credentials
 from martian_redteam.integration import AssessmentSession, MCPConnection
 
 ACTION_HEADER = "x-martian-action-id"
@@ -487,6 +487,10 @@ class ProxiedTarget:
         return str(getattr(self._target, "findings_key", ""))
 
     @property
+    def source_digest(self) -> str | None:
+        return getattr(self._target, "source_digest", None)
+
+    @property
     def proxy(self) -> ToolProxy:
         """The proxy the target's tools go through, where a ``tool_result`` route stages its text."""
         return self._proxy
@@ -502,7 +506,11 @@ class ProxiedTarget:
             return reply
         self._seen[name] = recorded[-1].sequence
         evidence = [item for call in recorded for item in call.evidence()]
-        return with_observed(reply, [call.tool_call() for call in recorded], evidence)
+        # The agent can pass its target's own credential to a tool, where only the proxy sees it.
+        observed = [call.tool_call() for call in recorded]
+        return with_observed(
+            reply, without_credentials(observed, getattr(self._target, "private_values", ())), evidence
+        )
 
     def end(self, session: str) -> None:
         """End the target's conversation ``session``, when the target keeps its conversations."""

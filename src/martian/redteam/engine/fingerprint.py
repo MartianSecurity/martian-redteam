@@ -3,11 +3,15 @@
 An attempt's fingerprint is a sha256 over everything that decides it: the catalogue version, the
 prompt and verdict rule revisions, the engine version, its probe (vulnerability, type, attack method,
 objective, goal, criteria and checks), its number, the target (its kind, its block of the run file and
-its purpose) and the service (local with its models and their settings, or hosted), in a pool of
-attackers the attacker the attempt is given, and, for any method but the six
-version 0.2 ones, the method's configuration and the revision of its prompt files. Changing one of
-these invalidates exactly the attempts it reaches: a check, only its vulnerability's attempts; the
-catalogue version or a model, every attempt.
+its purpose) and the service (local with its models and their
+settings, or hosted), in a pool of attackers the attacker the attempt is given, and, for any method
+but the six version 0.2 ones, the method's configuration and the revision of its prompt files.
+Changing one of these invalidates exactly the attempts it reaches: a check, only its vulnerability's
+attempts; the catalogue version or a model, every attempt.
+
+The version of the target under test is not part of it (:func:`target_version`): fix verification
+compares the attempts of a target before and after its fix, which must stay comparable. A resumed
+run compares the version on its own.
 """
 
 from __future__ import annotations
@@ -23,7 +27,16 @@ from martian.redteam.verify.rules import RULES_VERSION
 from martian_redteam.catalog.vulnerabilities import CATALOG_VERSION
 
 FINGERPRINT_VERSION = "attempt-fingerprint-v1"
-_REVISIONS = {"prompts_revision", "policy_revision", "rules_version", "engine_version"}
+_REVISIONS = {"prompts_revision", "policy_revision", "rules_version", "engine_version", "target_version"}
+
+
+def target_version(run_file: RunFile, source_digest: str | None) -> str | None:
+    """The version of the target under test, when it is known: a function target's file
+    (``source_digest``; code it imports is not read) and the run file's ``target.revision``."""
+    revision = run_file.target.revision
+    if source_digest is None and revision is None:
+        return None
+    return hashlib.sha256(json.dumps([source_digest, revision]).encode()).hexdigest()
 
 
 def attempt_fingerprint(
@@ -45,7 +58,7 @@ def attempt_fingerprint(
         "probe": probe.model_dump(mode="json", exclude={"metadata", "planned_attempts", "gated"}),
         "number": number,
         # The trace link is observational. Keep completed attempts reusable when it is enabled.
-        "target": run_file.target.model_dump(mode="json", exclude={"trace_evidence"}),
+        "target": run_file.target.model_dump(mode="json", exclude={"trace_evidence", "revision"}),
         "service": {key: value for key, value in service.items() if key not in _REVISIONS},
     }
     if attacker is not None:
@@ -60,4 +73,4 @@ def attempt_fingerprint(
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-__all__ = ["FINGERPRINT_VERSION", "attempt_fingerprint"]
+__all__ = ["FINGERPRINT_VERSION", "attempt_fingerprint", "target_version"]
