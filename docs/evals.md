@@ -1793,7 +1793,7 @@ same name. The endpoint's own error text is read to choose the message and is ne
 | `judge_provider_key` | `Set OPENAI_API_KEY.` | No key for the `openai` provider |
 | `judge_provider_unreachable` | `The endpoint could not be reached. Check OPENAI_API_BASE.` | Wrong host or port, after `judge.max_retries` retries. A read timeout names `MLFLOW_GATEWAY_ROUTE_TIMEOUT_SECONDS` too |
 | `judge_provider_address` | `The address has no chat completions route. Check OPENAI_API_BASE: ...` | HTTP 404 or 405, an address that is not `http` or `https`, or a reply that is not a chat completion |
-| `judge_provider_address` | `The endpoint answered with a redirect, which is not followed: ...` | HTTP 3xx. Following it would send the prompt and `judge.headers` to another address. Set `OPENAI_API_BASE` to the address that answers (SDK versions after 0.6.0) |
+| `judge_provider_address` | `The endpoint answered with a redirect, which is not followed: ...` | HTTP 3xx. Following it would send the prompt and `judge.headers` to another address. Set `OPENAI_API_BASE` to the address that answers (SDK 0.7.0 and later) |
 | `judge_provider_auth` | `The endpoint refused the credentials. Check OPENAI_API_KEY and judge.headers.` | HTTP 401 or 403 |
 | `judge_provider_model` | `The endpoint does not serve this model, or OPENAI_API_KEY may not use it. Check judge.model.` | HTTP 400, 403, 404 or 422 whose error says the model is unknown or not allowed |
 | `judge_provider_structured_output` | `The endpoint refused structured output (response_format), ... Use a judge.model on an endpoint that supports it.` | A refusal of `response_format` other than HTTP 400, such as 422 |
