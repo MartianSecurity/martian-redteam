@@ -71,8 +71,8 @@ include = [
 # scripts/check_release.py refuses distributions whose UI is not this build. See docs/releasing.md.
 [tool.martian.ui]
 version = "0.1.0"
-commit = "e7bd6ed5ff9f032c91440286841d667990771847"
-digest = "sha256:32aad4ca5790d9c7366aa19729a161bd7586a9a310dc07e879a6dc9974ffda88"
+commit = "e145c484964962ef73a2872900e2bda5280cfca6"
+digest = "sha256:95c7462fd170ac613ba519c3126b13ba76ee7d1c8e9335b0e8e5be7b68dfee8c"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -52,6 +52,64 @@ def main(
         ctx.obj = MartianConfig
 
 
+@evals_app.command("init")
+def init_command(folder: Path, example: Annotated[str, typer.Option("--example")] = "routing") -> None:
+    """Start a no-key local Python routing suite in a new directory."""
+    from martian.evals.local_reports import init_routing
+
+    if example != "routing":
+        raise typer.BadParameter("Use --example routing")
+    try:
+        init_routing(folder)
+    except OSError as error:
+        typer.echo(f"Cannot create example: {error}", err=True)
+        raise typer.Exit(2) from None
+    typer.echo(
+        f"Run martian evals run {folder / 'evals.yaml'}. Try {folder / 'wrong.yaml'} for an intentional failure."
+    )
+
+
+@evals_app.command("report")
+def report_command(
+    folder: Path,
+    kind: Annotated[str, typer.Option("--format")],
+    output: Annotated[Path, typer.Option("--output")],
+    raw: Annotated[
+        bool, typer.Option("--include-content", help="Include potentially sensitive case IDs, inputs and outputs.")
+    ] = False,
+) -> None:
+    """Export a completed suite as offline HTML or CSV with opaque case IDs by default."""
+    from martian.evals.local_reports import write_report
+
+    try:
+        write_report(folder, output, kind, raw=raw)
+    except (ValueError, KeyError, TypeError, AttributeError, OSError) as error:
+        typer.echo(f"Report failed: {error}", err=True)
+        raise typer.Exit(2) from None
+    typer.echo(f"Wrote {output}")
+
+
+@evals_app.command("run-bundle")
+def run_bundle_command(
+    manifest: Path,
+    output: Annotated[Path, typer.Option("--output", help="New output directory.")],
+    data_dir: Annotated[Path | None, typer.Option("--data-dir")] = None,
+) -> None:
+    """Preflight a trusted Promptfoo conversion and run every part with one gate."""
+    if importlib.util.find_spec("mlflow") is None:
+        typer.echo("Running a bundle needs martian-sdk[evals].", err=True)
+        raise typer.Exit(code=2)
+    from martian.evals.bundle import run_bundle
+
+    try:
+        result = run_bundle(manifest, output, home=data_dir)
+    except (ValueError, OSError, RuntimeError) as error:
+        typer.echo(f"Bundle failed: {error}", err=True)
+        raise typer.Exit(2) from None
+    typer.echo(json.dumps(result))
+    raise typer.Exit({"passed": 0, "failed": 1, "error": 2}[result["gate"]])
+
+
 @evals_app.command("validate")
 def validate_eval_suite(
     path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="A native Evals suite YAML file.")],
@@ -85,6 +143,13 @@ def validate_eval_suite(
 @evals_app.command("run", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
 def run_evals(
     ctx: typer.Context,
+    from_run: Annotated[
+        Path | None, typer.Option("--from-run", help="Parent verdicts directory for a diagnostic rerun.")
+    ] = None,
+    only: Annotated[
+        str | None,
+        typer.Option("--only", help="Select failed, errors or nonpassing. Requires a new --output directory."),
+    ] = None,
     require_redteam: Annotated[
         bool, typer.Option("--require-redteam", help="Require a recorded redteam gate in this session.")
     ] = False,
@@ -114,6 +179,10 @@ def run_evals(
             help="Suite file only: the local Evals UI's data folder to record the run in, as for `martian ui`. "
             "Default: MARTIAN_EVALS_HOME, else ~/.martian/evals.",
         ),
+    ] = None,
+    remediation_scans: Annotated[
+        tuple[str, str] | None,
+        typer.Option("--remediation-scans", help="Two saved scan IDs for a baseline review of the same HTTP route."),
     ] = None,
     baseline: Annotated[
         Path | None,
@@ -172,6 +241,8 @@ def run_evals(
             raise typer.Exit(code=2)
         _run_suite(
             Path(suite_files[0]),
+            from_run=from_run,
+            only=only,
             output=output,
             concurrency=concurrency,
             limit=limit,
@@ -179,12 +250,26 @@ def run_evals(
             fresh=fresh,
             home=data_dir,
             baseline=baseline,
+            remediation_scans=remediation_scans,
             max_seconds=max_seconds,
             max_judge_tokens=max_judge_tokens,
             cache=cache,
         )
         return
-    suite_only = (output, concurrency, limit, repeats, baseline, data_dir, max_seconds, max_judge_tokens, cache)
+    suite_only = (
+        remediation_scans,
+        from_run,
+        only,
+        output,
+        concurrency,
+        limit,
+        repeats,
+        baseline,
+        data_dir,
+        max_seconds,
+        max_judge_tokens,
+        cache,
+    )
     if fresh or any(option is not None for option in suite_only):
         typer.echo(
             "--output, --concurrency, --limit, --repeats, --fresh, --max-seconds, --max-judge-tokens, --cache, "
@@ -251,11 +336,17 @@ def _run_suite(
     repeats: int | None,
     fresh: bool,
     home: Path | None,
+    from_run: Path | None = None,
+    only: str | None = None,
     baseline: Path | None = None,
+    remediation_scans: tuple[str, str] | None = None,
     max_seconds: float | None = None,
     max_judge_tokens: int | None = None,
     cache: bool | None = None,
 ) -> None:
+    import time
+
+    importing = time.monotonic()
     from rich.console import Console
     from rich.table import Table
     from rich.text import Text
@@ -266,6 +357,7 @@ def _run_suite(
     from martian.evals.runner import cache_line, false_refusal_line, run_suite
     from martian.evals.stats import rate_text
 
+    imported = time.monotonic() - importing
     console = Console()
     try:
         summary = run_suite(
@@ -274,10 +366,13 @@ def _run_suite(
             concurrency=concurrency,
             limit=limit,
             resume=not fresh,
+            from_run=from_run,
+            only=only,
             progress=console.print,
             home=home,
             repeats=repeats,
             baseline=baseline,
+            remediation_scans=remediation_scans,
             max_seconds=max_seconds,
             max_judge_tokens=max_judge_tokens,
             cache=cache,
@@ -285,8 +380,16 @@ def _run_suite(
     except (ConfigError, EvaluationError, ValueError) as error:
         typer.echo(f"Eval run failed: {error}", err=True)
         raise typer.Exit(code=2) from None
+    console.print(f"Evaluation imports: {imported:.3f}s")
+    if only:
+        console.print("Diagnostic subset only. Ineligible for a full-suite gate (exit 2).")
     if "combinations" in summary:
-        raise typer.Exit(code=_print_matrix(console, path, summary, baseline=baseline))
+        code = _print_matrix(console, path, summary, baseline=baseline)
+        raise typer.Exit(code=2 if only else code)
+    console.print(
+        f"Coverage: {summary['passed'] + summary['failed']}/{summary['cases'] + summary['not_run']} graded. "
+        "Pass rates use graded cases."
+    )
     groups = summary["groups"]
     plan = summary.get("repeats")
     notes = [f"Intervals allow for {groups} case {'group' if groups == 1 else 'groups'}"] if groups else []
@@ -416,7 +519,7 @@ def _run_suite(
     )
     # A case with no verdict, or one the run stopped before, is never a pass. With a baseline the
     # comparison is the gate.
-    if summary["errors"] or summary["not_run"]:
+    if only or summary["errors"] or summary["not_run"]:
         raise typer.Exit(code=2)
     if comparison is not None:
         raise typer.Exit(code=1 if comparison["gate"] == "failed" else 0)
@@ -477,6 +580,10 @@ def _print_matrix(console: Any, path: Path, found: dict[str, Any], *, baseline: 
         table.add_column(column, overflow="fold" if column == "Combination" else "ellipsis")
     for entry in combinations:
         summary, comparison = entry["summary"], entry["comparison"]
+        console.print(
+            f"{entry['id']}: {summary['passed'] + summary['failed']}/{summary['cases'] + summary['not_run']} graded",
+            markup=False,
+        )
         row = [entry["id"], str(summary["passed"]), str(summary["failed"]), str(summary["errors"])]
         row.append(rate_text(summary["pass_rate"], summary["confidence_95"]))
         if plan:
@@ -556,6 +663,8 @@ def _comparison_lines(found: dict[str, Any]) -> list[str]:
             f"to fail, {significance['improved']} from fail to pass "
             f"(exact McNemar test, {'p < 0.001' if p < 0.001 else f'p = {p:.2g}'})"
         ]
+    if review := found.get("review"):
+        lines.append(f"Release review: {review['conclusion']}. Gate: {review['gate']}.")
     if found["regressed"]:
         shown = ", ".join(f"{case['id']} ({', '.join(case['checks'])})" for case in found["regressed"][:10])
         more = len(found["regressed"]) - 10
@@ -834,6 +943,12 @@ def import_promptfoo(
         raise typer.Exit(code=2) from None
     for run in runs:
         counts, source = run.counts, run.provenance["promptfoo"]
+        if mismatches := source.get("http_mismatches"):
+            typer.echo(
+                f"Warning: {len(mismatches)} archived pass(es) on non-2xx HTTP in {run.code}. "
+                "Native execution would error. Review before use.",
+                err=True,
+            )
         provider = source["provider"]
         name = provider.get("display_name") or provider["label"] or provider["id"]
         typer.echo(
@@ -927,9 +1042,7 @@ def convert_promptfoo(
     if dry_run:
         typer.echo("Dry run only. The output directory has not been written.")
     else:
-        typer.echo(
-            f"Run each with `martian evals run`, such as: martian evals run {output / conversion.suites[0].suite_file}"
-        )
+        typer.echo(f"Run the whole conversion: martian evals run-bundle {output / 'manifest.json'} --output results")
 
 
 @import_app.command("mlflow")

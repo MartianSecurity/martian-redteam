@@ -315,6 +315,9 @@ READER_PROVENANCE: dict[str, tuple[str, ...] | None] = {
     # users (martian.evals.run_record).
     "conversations": None,
     "simulator": ("model", "parameters", "version"),
+    "diagnostic": ("only",),
+    "reliability": ("passed", "failed", "errors", "flaky", "pass_rate", "confidence_95"),
+    "release_review": ("baseline_id", "conclusion", "gate", "remediation", "changed"),
     "repeat_of": None,
     "sdk_version": None,
     # A run's limits and the one it stopped at (martian.evals.limits).
@@ -363,6 +366,7 @@ READER_PROVENANCE: dict[str, tuple[str, ...] | None] = {
         "artifact_version",
         "media",
         "results_version",
+        "http_mismatches",
         "eval_id",
         "timestamp",
         "provider",

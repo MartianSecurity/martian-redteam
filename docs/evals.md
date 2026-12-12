@@ -14,6 +14,68 @@ pytest ── load_dataset ──▶ Backend  GET  /v1/evals/ci/datasets/{name} 
                                        re-scores with exact match, stores the run, exports to MLflow
 ```
 
+## Local quickstart
+
+After installing the Evals extra, start in an empty working directory.
+
+```bash
+martian evals init routing
+martian evals validate routing/evals.yaml
+martian evals run routing/evals.yaml
+martian evals run routing/wrong.yaml
+martian evals report routing/wrong-results --format csv --output review.csv
+```
+
+The first suite should pass twice. The second deliberately labels a refund as
+support, so expect a failed case and exit 1. Change the expectation in
+`wrong.jsonl` to `billing` and run again. A changed expectation invalidates a
+saved verdict. Set a check type to `equalss` to see validation suggest `equals`
+without invoking a target. Init and report refuse existing destinations.
+
+- **Read results.** Open `martian ui` for history, filters, traces and Compare.
+  The pass rate uses cases with a verdict. Graded coverage uses planned cases
+  including errors and unfinished work. JUnit records `graded` and `planned`.
+  CLI timing separates evaluation imports. In `summary.json`, `phase_seconds`
+  covers local store preparation, MLflow setup, time with any target active,
+  remaining grader and harness time, trace and result recording, and final
+  artifact preparation. Concurrent target calls count once. Grading that
+  overlaps a call counts in the target window. These samples exclude startup
+  and closing the store.
+- **Export.** Use `martian evals report DIR --format html --output review.html`
+  or CSV on a complete suite or individual matrix part. Keep `summary.json`,
+  `results.jsonl` and `verdicts.json` together. Reports use opaque IDs and
+  general error categories. `--include-content` includes IDs, inputs and outputs
+  that may be sensitive. Treat downloaded files accordingly. The full-store
+  `export` command is separate.
+- **Resume or retry.** The same output folder resumes completed cases. `--fresh`
+  discards them. The independent model-call cache may replay calls even on a
+  fresh run. Use `--fresh --no-cache` for real new calls. Pin model, endpoint,
+  temperature and seed where supported. Change output folders after changing
+  a service behind a stable URL.
+- **Diagnose.** Run `martian evals run routing/wrong.yaml --from-run routing/wrong-results --only failed --output investigation`
+  before correcting the wrong case. Use `errors` for missing verdicts or
+  `nonpassing` for both. The runner checks case, check and matrix identity
+  before dispatch and disables the call cache. No matches, changed inputs or
+  expectations and invalid parents stop before dispatch. Use a new output
+  outside the original run. A subset is diagnostic and always exits 2, even
+  when fixed. It cannot be used as a baseline. Use a full run for CI.
+- **Compare.** Run `martian evals run routing/evals.yaml --output candidate --baseline routing/results --no-cache`.
+  In `comparison.json`, `review` version 1 includes stable run and case IDs,
+  matched pairs, unmatched cases, paired Wilson intervals and repeated-run
+  reliability when recorded. A tie, changed checks or missing coverage leaves
+  the conclusion inconclusive. The suite gate remains authoritative. A baseline
+  comparison may pass with existing failures. Target or grading errors and
+  unfinished cases still exit 2. In Compare, export the whole review even
+  when the table is filtered. A scorer review reports only calibration IDs
+  recorded on its actual scores. A suite-file judge inherits no calibration.
+- **Link saved evidence.** For a single HTTP candidate with a baseline, optionally
+  supply `--remediation-scans BEFORE_ID AFTER_ID`. Both saved scans must be
+  from the default local project and match the candidate's stable HTTP route.
+  Credentials in the URL, query parameters or custom headers prevent automatic
+  linkage. The review links saved records without launching a scan or recording
+  a fix. Reduced or undecided coverage is inconclusive. Matched coverage alone
+  does not prove remediation. Check observed and follow-up findings separately.
+
 ## Run a suite file locally
 
 The quickest way to run evals needs no Martian account: one YAML file, a data file, and (for

@@ -80,6 +80,19 @@ def file_grades(provider: str) -> dict[str, dict[str, tuple[bool, float]]]:
     }
 
 
+def test_archive_preserves_a_pass_on_an_http_error_without_copying_headers(tmp_path):
+    raw = json.loads(RESULTS.read_text())
+    raw["results"]["results"][0]["response"]["metadata"] = {"http": {"status": 422, "headers": {"x-demo": "private"}}}
+    archive = tmp_path / "source.json"
+    archive.write_text(json.dumps(raw))
+    home = tmp_path / "evals-home"
+    mini, _ = import_promptfoo_results([archive], home)
+    with local_ui(home) as client:
+        run = client.get(f"/v1/evals/{mini.id}").json()
+        assert run["provenance"]["promptfoo"]["http_mismatches"] == {"test 1": 422}
+        assert run["passed"] == 1 and "x-demo" not in json.dumps(run)
+
+
 def test_each_provider_is_a_run_with_its_cases_outputs_and_verdicts(tmp_path):
     home = tmp_path / "evals-home"
     mini, agent = import_promptfoo_results([RESULTS], home)

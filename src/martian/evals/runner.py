@@ -53,7 +53,7 @@ import time
 import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
@@ -788,6 +788,23 @@ def parse_suite(text: str) -> Suite:
     try:
         return Suite.model_validate(raw, context={MATRIX_AXES: axes})
     except ValidationError as error:
+        from difflib import get_close_matches
+        from typing import get_args
+
+        for problem in error.errors(include_url=False):
+            token = problem.get("input")
+            if (
+                problem["loc"][-1:] == ("type",)
+                and problem["loc"][:1] == ("checks",)
+                and isinstance(token, str)
+                and re.fullmatch("[a-z_]{1,64}", token)
+            ):
+                choices = get_args(CheckSpec.model_fields["type"].annotation)
+                if matches := get_close_matches(token, choices, n=1):
+                    raise ConfigError(
+                        f"invalid suite file: checks.{problem['loc'][1]}.type: unknown check {token!r}. "
+                        f"Did you mean {matches[0]!r}?"
+                    ) from None
         problems = "; ".join(
             f"{'.'.join(str(part) for part in item['loc']) or 'suite'}: {item['msg']}"
             for item in error.errors(include_input=False, include_url=False)
@@ -1192,7 +1209,9 @@ def _http_credentials(url: str, headers: Mapping[str, str], resolved: set[str]) 
     return tuple(sorted(filter(None, values), key=len, reverse=True))
 
 
-def _http_target(reference: TargetRef, input_key: str, matrix: Mapping[str, Any] | None = None) -> Callable[..., Any]:
+def _http_target(
+    reference: TargetRef, input_key: str, matrix: Mapping[str, Any] | None = None, *, pool: httpx.Client | None = None
+) -> Callable[..., Any]:
     """Call the endpoint once per case: no retry, no redirect, no proxy from the environment.
     ``matrix``, one combination's values, fills the body's ``{{matrix.NAME}}``, as case text is
     filled: inserted as data and never expanded itself.
@@ -1225,8 +1244,14 @@ def _http_target(reference: TargetRef, input_key: str, matrix: Mapping[str, Any]
     def send(inputs: dict[str, Any], conversation: tuple[str, list[dict[str, str]]] | None = None) -> Any:
         body = request_body(reference.body, inputs, input_key, conversation=conversation, matrix=matrix)
         try:
-            with httpx.Client(timeout=reference.timeout_seconds, follow_redirects=False, trust_env=False) as client:
-                response = client.post(url, headers=headers, json=body)
+            if pool is None:
+                with httpx.Client(timeout=reference.timeout_seconds, follow_redirects=False, trust_env=False) as client:
+                    response = client.post(url, headers=headers, json=body)
+            else:
+                # send a standalone request so a Set-Cookie never becomes another case's credential.
+                outgoing = pool.headers.copy()
+                outgoing.update(headers)
+                response = pool.send(httpx.Request("POST", url, headers=outgoing, json=body))
         except httpx.ReadTimeout:
             raise TargetCallError(TIMED_OUT) from None
         except httpx.HTTPError as error:
@@ -1282,6 +1307,28 @@ def _function_target(function: Callable[..., Any], timeout_seconds: float) -> Ca
     return call
 
 
+class _TargetTime:
+    """Elapsed time inside target calls, counting concurrent calls only once."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._active = 0
+        self._started = self.seconds = 0.0
+
+    def invoke(self, function: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
+        with self._lock:
+            if not self._active:
+                self._started = time.monotonic()
+            self._active += 1
+        try:
+            return function(*args, **kwargs)
+        finally:
+            with self._lock:
+                self._active -= 1
+                if not self._active:
+                    self.seconds += time.monotonic() - self._started
+
+
 class _Calls:
     """The target as MLflow's evaluation harness calls it, once per case. Once the run must stop
     (``stopping()``) it calls the target no more, and the case is ``NOT_RUN``. It keeps why each
@@ -1290,7 +1337,7 @@ class _Calls:
     requests, so sharing is safe. A function target's own exception may hold anything, so it is
     not kept."""
 
-    def __init__(self, target: Callable[..., Any], stopping: Callable[[], bool]) -> None:
+    def __init__(self, target: Callable[..., Any], stopping: Callable[[], bool], timer: _TargetTime) -> None:
         self._reasons: dict[str, list[str]] = {}
         self._lock = threading.Lock()
 
@@ -1299,7 +1346,7 @@ class _Calls:
             try:
                 if stopping():
                     raise TargetCallError(NOT_RUN)
-                return target(**inputs)
+                return timer.invoke(target, **inputs)
             except TargetCallError as error:
                 with self._lock:
                     self._reasons.setdefault(self._key(inputs), []).append(str(error))
@@ -1360,7 +1407,7 @@ def _conversation_inputs(reference: TargetRef, target: Callable[..., Any]) -> tu
 
 
 def _conversation_target(
-    target: Callable[..., Any], accepted: tuple[str, ...], stopping: Callable[[], bool]
+    target: Callable[..., Any], accepted: tuple[str, ...], stopping: Callable[[], bool], timer: _TargetTime
 ) -> tuple[Callable[..., Any], dict[str, str]]:
     """What MLflow's evaluation harness calls for each turn of a conversation, and why each failed
     call failed with a ``TargetCallError``, the SDK's own words (such as ``TIMED_OUT``), by session
@@ -1382,8 +1429,8 @@ def _conversation_target(
                 raise TargetCallError(NOT_RUN)
             if converse is None:
                 given = {SESSION_ID: session_id, HISTORY: history}
-                return target(**inputs, **{name: given[name] for name in accepted})
-            return converse(inputs, session_id=session_id, history=history)
+                return timer.invoke(target, **inputs, **{name: given[name] for name in accepted})
+            return timer.invoke(converse, inputs, session_id=session_id, history=history)
         except TargetCallError as error:
             with lock:
                 reasons[session_id] = str(error)
@@ -1578,6 +1625,7 @@ def _targets(
     matrix: list[Combination],
     cache: ModelCallCache | None = None,
     function: _ProcessTarget | None = None,
+    pool: httpx.Client | None = None,
 ) -> list[Callable[..., Any] | None]:
     """The target of each combination, in order, or of the suite once when it has no matrix. A
     function target is ``function``, its one process (:func:`_load_target`), which every
@@ -1597,7 +1645,7 @@ def _targets(
         built: list[Callable[..., Any] | None] = []
         each: list[Mapping[str, Any] | None] = [combination.values for combination in matrix] or [None]
         for values in each:
-            call = _http_target(reference, suite.input_key, values)
+            call = _http_target(reference, suite.input_key, values, pool=pool)
             target = _function_target(call, limit)
             if cache is not None:
                 target = _cached_target(target, cache, call.cache_request)  # type: ignore[attr-defined]
@@ -2202,7 +2250,12 @@ def _summary(
 def _junit_properties(summary: dict[str, Any]) -> list[str]:
     """The run's pass rates and their 95% intervals, overall and per check, as testsuite properties,
     and with repeats the attempts per case and the rule each check's attempts combined by."""
-    values: list[tuple[str, Any]] = []
+    values: list[tuple[str, Any]] = [
+        ("graded", summary["passed"] + summary["failed"]),
+        ("planned", summary["cases"] + summary.get("not_run", 0)),
+    ]
+    if summary.get("diagnostic"):
+        values.extend([("diagnostic", summary["diagnostic"]), ("full_suite_gate", "ineligible")])
     for prefix, rate in [("", summary), *((f"check.{label}.", found) for label, found in summary["checks"].items())]:
         if rate["pass_rate"] is not None:
             low, high = rate["confidence_95"]
@@ -2213,8 +2266,6 @@ def _junit_properties(summary: dict[str, Any]) -> list[str]:
     if (repeats := summary.get("repeats")) is not None:
         values.append(("repeats", repeats["attempts"]))
         values += [(f"check.{label}.combine", rule["combine"]) for label, rule in repeats["checks"].items()]
-    if not values:
-        return []
     shown = [(name, value if isinstance(value, str) else f"{value:.6g}") for name, value in values]
     return [
         "  <properties>",
@@ -2325,10 +2376,13 @@ def run_suite(
     concurrency: int | None = None,
     limit: int | None = None,
     resume: bool = True,
+    from_run: str | Path | None = None,
+    only: str | None = None,
     progress: Callable[[str], None] | None = None,
     home: str | Path | None = None,
     repeats: int | None = None,
     baseline: str | Path | None = None,
+    remediation_scans: tuple[str, str] | None = None,
     max_seconds: float | None = None,
     max_judge_tokens: int | None = None,
     cache: bool | None = None,
@@ -2388,6 +2442,19 @@ def run_suite(
     from martian.evals.model import RunLimits, suite_digest
     from martian.evals.suite_file import load_suite_file
 
+    if from_run is not None or only is not None:
+        if (
+            from_run is None
+            or only not in ("errors", "failed", "nonpassing")
+            or output is None
+            or baseline is not None
+            or limit is not None
+        ):
+            raise ConfigError(
+                "Use --from-run DIR --only failed|errors|nonpassing with a new --output, without --limit or --baseline"
+            )
+        if Path(output).resolve().is_relative_to(Path(from_run).resolve()) or Path(output).exists():
+            raise ConfigError("Diagnostic reruns require a new output folder outside the parent run")
     earlier = baselines.load(baseline) if baseline is not None else None
     model, model_cases = load_suite_file(path)
     suite, base = load_suite(path)
@@ -2419,8 +2486,32 @@ def run_suite(
     cached = suite.cache is not None if cache is None else cache
     validate_case_plan(suite, cases, max_judge_tokens=limits.max_judge_tokens, cached=cached)
     matrix = combinations(suite.matrix)
+    remediation = None
+    if remediation_scans is not None:
+        from martian.evals.review import remediation as review_scans
+        from martian.redteam.targets.identity import endpoint_identity
+
+        if not earlier or matrix or "cases" not in earlier or not suite.target or not suite.target.url:
+            raise ConfigError("Remediation needs --baseline and a single HTTP suite")
+        url = _from_environment(suite.target.url, "target.url")
+        identity, _ = endpoint_identity("http", url, has_headers=bool(suite.target.headers))
+        remediation = review_scans(data_folder(home), remediation_scans, identity)
+    selection = None
+    if from_run is not None and only is not None:
+        selection = _select_cases(Path(from_run), only, suite, cases, matrix, base)
+        if not any(selection.values()):
+            raise ConfigError("Zero cases selected. No targets called.")
+        cached = False
+        resume = False
     calls = _open_cache(suite, base, home) if cached else None
     folder = Path(output) if output is not None else base / suite.output
+    if resume and (folder / baselines.VERDICTS).is_file():
+        try:
+            previous = json.loads((folder / baselines.VERDICTS).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            previous = None
+        if isinstance(previous, dict) and previous.get("diagnostic"):
+            raise ConfigError("A diagnostic subset cannot be resumed as a full run. Use a new output folder.")
     say = progress or (lambda message: None)
     # A function target runs in one process of its own, which every combination of the matrix
     # calls with its values, and which cannot reach the suite file, its data or the results.
@@ -2432,8 +2523,11 @@ def run_suite(
         loaded = _load_target(suite.target, base, suite.input_key, private)
         assert isinstance(loaded, _ProcessTarget)
         process = loaded
+    pool = None
     try:
-        targets = _targets(suite, base, matrix, calls, process)
+        if suite.target is not None and suite.target.url is not None:
+            pool = httpx.Client(timeout=suite.target.timeout_seconds, trust_env=False, follow_redirects=False)
+        targets = _targets(suite, base, matrix, calls, process, pool)
         scorers = _build_scorers(suite, base, calls)
         hidden = process.ready() if process is not None else None
         if hidden is not None:
@@ -2452,16 +2546,69 @@ def run_suite(
             concurrency=concurrency,
             resume=resume,
             home=home,
+            remediation=remediation,
             source=None if baseline is None else str(baseline),
             limits=limits,
             judges=frozenset(judges),
             cache=calls,
             isolation=isolation,
         )
+        if selection is not None:
+            folder.mkdir(parents=True, exist_ok=False)
+            plan = replace(plan, diagnostic=only, selection=selection)
         return _run_combinations(plan, matrix, targets, folder=folder, say=say, earlier=earlier)
     finally:
+        if pool is not None:
+            pool.close()
         if process is not None:
             process.close()
+
+
+def _check_files(suite: Suite, base: Path) -> dict[str, str]:
+    return {
+        check.label: hashlib.sha256(_relative(check.file or "", base).read_bytes()).hexdigest()
+        for check in suite.checks
+        if check.type in CODE_CHECKS
+    }
+
+
+def _select_cases(
+    parent: Path, only: str, suite: Suite, cases: list[dict[str, Any]], matrix: list[Combination], base: Path
+) -> dict[str, set[str]]:
+    """Validate all axes and check definitions before dispatching even the first combination."""
+    from martian.evals import baseline as baselines
+
+    source = baselines.load(parent)
+    if matrix and set(source.get("combinations", {})) != {c.id for c in matrix}:
+        raise ConfigError("Parent matrix combinations differ")
+    expected = _verdicts(
+        suite,
+        [{"id": c["id"], "passed": None, "checks": {}} for c in cases],
+        cases,
+        suite.repeat_plan() if suite.repeats > 1 else None,
+    )
+    digests = {c["id"]: c["digest"] for c in expected["cases"]}
+    selected: dict[str, set[str]] = {}
+    for axis, values in [(c.id, c.values) for c in matrix] or [("", {})]:
+        before = baselines.result(source, axis or None)
+        if not before or any(before.get(key) != expected[key] for key in ("checks", "attempts", "security")):
+            raise ConfigError("Parent checks, attempts or suite identity differ")
+        if any(check.type in CODE_CHECKS for check in suite.checks) and before.get("code_digest") != _check_files(
+            suite, base
+        ):
+            raise ConfigError("Parent Python check files differ or lack a digest")
+        if axis and before.get("matrix_digest") != baselines.digest(values):
+            raise ConfigError("Parent matrix values differ or lack a digest")
+        seen: set[str] = set()
+        selected[axis] = set()
+        for row in before["cases"]:
+            key = row["id"]
+            if key in seen or digests.get(key) != row["digest"]:
+                raise ConfigError(f"Parent case {key} changed, duplicated or missing")
+            seen.add(key)
+            if (row["passed"] is False and only != "errors") or (row["passed"] is None and only != "failed"):
+                selected[axis].add(key)
+    return selected
 
 
 def _run_combinations(
@@ -2479,9 +2626,15 @@ def _run_combinations(
     from martian.evals import baseline as baselines
 
     suite = plan.suite
+
+    def selected_plan(key: str) -> _Plan:
+        if plan.selection is None:
+            return plan
+        return replace(plan, cases=[c for c in plan.cases if c["id"] in plan.selection[key]])
+
     if not matrix:
         found, _ = _run_one(
-            plan,
+            selected_plan(""),
             folder=folder,
             target=targets[0],
             say=say,
@@ -2503,8 +2656,10 @@ def _run_combinations(
         def told(message: str, prefix: str = f"{combination.id} ({position} of {count}): ") -> None:
             say(prefix + message)
 
+        if plan.selection is not None and not plan.selection[combination.id]:
+            continue
         found, verdicts[combination.id] = _run_one(
-            plan,
+            selected_plan(combination.id),
             folder=folder / combination.folder,
             target=target,
             say=told,
@@ -2515,7 +2670,10 @@ def _run_combinations(
         ran.append((combination, found))
     summary = _matrix_summary(suite, ran, folder=folder, seconds=time.monotonic() - started)
     (folder / MATRIX_SUMMARY).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    bundle = json.dumps(baselines.matrix_verdicts(verdicts), indent=2) + "\n"
+    matrix_result = baselines.matrix_verdicts(verdicts)
+    if plan.diagnostic:
+        matrix_result["diagnostic"] = plan.diagnostic
+    bundle = json.dumps(matrix_result, indent=2) + "\n"
     (folder / baselines.VERDICTS).write_text(bundle, encoding="utf-8")
     runs = [found["run"] for _, found in ran]
     return summary | {
@@ -2533,7 +2691,7 @@ def combination_gate(summary: Mapping[str, Any], comparison: Mapping[str, Any] |
     no verdict or the run stopped before one (``not_run``), else the comparison's gate when it was
     compared with a baseline, else ``failed`` when a case failed and ``passed`` otherwise.
     ``martian evals run`` exits 2, 1 or 0 by it."""
-    if summary["errors"] or summary.get("not_run"):
+    if summary.get("diagnostic") or summary["errors"] or summary.get("not_run"):
         return "error"
     if comparison is not None:
         return str(comparison["gate"])
@@ -2590,6 +2748,9 @@ class _Plan:
     source: str | None
     limits: Any  # martian.evals.model.RunLimits, the same for every combination
     judges: frozenset[str]
+    remediation: dict[str, Any] | None = None
+    diagnostic: str | None = None
+    selection: dict[str, set[str]] | None = None
     cache: ModelCallCache | None = None
     # Whether a function target's process could hide the files that grade it (summary.json's
     # target_isolation), None for any other target.
@@ -2738,12 +2899,14 @@ def _run_one(
 
     # Opened before the output folder changes, so a data folder that cannot be opened stops here.
     cache = plan.cache
+    opening = time.monotonic()
     with RunRecorder(
         data_folder(plan.home),
         plan.model,
         limits=limits,
         matrix=provenance,
         cache=None if cache is None else cache.settings(),
+        diagnostic=plan.diagnostic,
     ) as recorder:
         if cache is not None:
             cache.begin()
@@ -3124,17 +3287,21 @@ def _run_one(
         )
         # Started once the run is recorded: its limits run from here, and a cancel in martian ui
         # reaches it from here.
+        opened = time.monotonic()
+        dispatch_seconds = 0.0
+        recording_seconds = 0.0
         budget = Budget(limits)
         cancelled = recorder.watch_cancel()
 
         def stopping() -> bool:
             return cancelled.is_set() or budget.reached() is not None
 
-        calls = _Calls(target, stopping) if target is not None else None
+        timer = _TargetTime()
+        calls = _Calls(target, stopping, timer) if target is not None else None
         if talking:
             assert target is not None
-            turn_target, turn_reasons = _conversation_target(target, accepted, stopping)
-        ran: set[str] = set()  # the cases graded in this run
+            turn_target, turn_reasons = _conversation_target(target, accepted, stopping, timer)
+        ran: set[str] = set()  # the cases processed in this run
         # Leave MLflow as it was found: another evaluation in this process must not inherit this
         # run's store, experiment or worker settings.
         previous_uri = mlflow.get_tracking_uri()
@@ -3147,6 +3314,7 @@ def _run_one(
         try:
             mlflow.set_tracking_uri(suite.mlflow.tracking_uri or f"sqlite:///{folder.resolve() / 'mlflow.db'}")
             mlflow.set_experiment(suite.mlflow.experiment or path.stem)
+            tracking_ready = time.monotonic()
             planned_batches: dict[tuple[tuple[str, ...], bool], list[dict[str, Any]]] = {}
             all_checks = tuple(labels)
             for case in todo:
@@ -3163,6 +3331,7 @@ def _run_one(
                 # a batch's judges finish once it has started.
                 if stopping():
                     break
+                dispatch_start = time.monotonic()
                 singles = [case for case in batch if not _conversation(case)]
                 current_calls = None if stored_batch else calls
                 rows: dict[tuple[str, int], tuple[dict[str, Any], Any]] = {}
@@ -3270,9 +3439,12 @@ def _run_one(
                         record["attempts"] = attempts
                     results.append(record)
                     recorded.append(graded(case, record, [trace for _, trace in tried]))
+                copy_start = time.monotonic()
+                dispatch_seconds += copy_start - dispatch_start
                 recorder.graded(recorded)
+                recording_seconds += time.monotonic() - copy_start
                 ran |= {item.record["id"] for item in recorded}
-                say(f"{len(ran)}/{len(todo)} cases graded")
+                say(f"{len(ran)}/{len(todo)} cases processed")
         finally:
             mlflow.set_tracking_uri(previous_uri)
             restore_active_experiment_id(previous_experiment)
@@ -3335,22 +3507,50 @@ def _run_one(
         }
         summary["output"] = str(folder)
         summary["target_isolation"] = isolation
+        if plan.diagnostic:
+            summary["diagnostic"] = plan.diagnostic
         if not_run and cancelled.is_set():
             summary["cancelled"] = True
-        (folder / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        finalizing = time.monotonic()
         why = "the run was cancelled" if cancelled.is_set() else (stopped or {}).get("message", "")
         # Each combination is its own testsuite, named after the suite and the combination.
         name = path.stem if combination is None else f"{path.stem}[{combination.id}]"
         write_junit(ordered, folder / "junit.xml", suite_name=name, summary=summary, not_run=not_run, stopped=why)
         found = _verdicts(suite, ordered, cases, repeat_plan if repeated else None)
+        found["run_id"] = recorder.reference()["id"]
+        if code := _check_files(suite, base):
+            found["code_digest"] = code
+        if not_run or plan.limit and len(cases) < plan.total:
+            found["incomplete"] = True
+        if repeated:
+            found["reliability"] = summary["reliability"]
+        if combination is not None:
+            found["matrix_digest"] = baselines.digest(combination.values)
+        if plan.diagnostic:
+            found["diagnostic"] = plan.diagnostic
         (folder / baselines.VERDICTS).write_text(json.dumps(found, indent=2) + "\n", encoding="utf-8")
         comparison = None
         if earlier is not None:
             comparison = baselines.compare(earlier, found, source=plan.source or "")
+            review = comparison["review"]
+            review["gate"] = combination_gate(summary, comparison)
+            review["remediation"] = plan.remediation
             text = json.dumps(comparison, indent=2) + "\n"
             (folder / baselines.COMPARISON).write_text(text, encoding="utf-8")
         else:
             (folder / baselines.COMPARISON).unlink(missing_ok=True)
+        # Write the summary before marking the run complete. A failed write must fail the run.
+        phases = {
+            "open": opened - opening,
+            "tracking_setup": tracking_ready - opened,
+            "target_active": timer.seconds,
+            "grading_and_harness": max(0.0, dispatch_seconds - timer.seconds),
+            "record_traces_and_results": recording_seconds,
+            "finalize": time.monotonic() - finalizing,
+        }
+        summary["phase_seconds"] = {k: round(v, 6) for k, v in phases.items()}
+        (folder / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        recorder.review(summary.get("reliability"), comparison)
         if cached is not None:
             recorder.used_cache(cached)
         if not not_run:

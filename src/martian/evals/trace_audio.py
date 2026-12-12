@@ -179,10 +179,14 @@ def _extract(trace: Trace, source: TraceInfo | None) -> tuple[Trace, dict[str, b
     return trace.model_copy(update={"spans": spans, "request": request, "response": response}), attachments
 
 
+def prepare_trace(trace: Trace, source: TraceInfo | None) -> tuple[Trace, dict[str, bytes]]:
+    return _extract(map_trace(trace), source)
+
+
 async def record_trace_with_audio(
     store: EvalStore, principal: Principal, trace: Trace, *, source: TraceInfo | None = None
 ) -> Trace:
-    trace, attachments = _extract(map_trace(trace), source)
+    trace, attachments = prepare_trace(trace, source)
     if attachments:
         return await store.record_trace(principal, trace, attachments=attachments)
     return await store.record_trace(principal, trace)

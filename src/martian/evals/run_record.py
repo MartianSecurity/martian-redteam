@@ -107,7 +107,7 @@ from martian.evals.repeats import representative
 from martian.evals.server.principal import SINGLE_USER
 from martian.evals.server.projection import DEFAULT_PROJECT
 from martian.evals.simulation import GOAL, SIMULATOR_VERSION
-from martian.evals.trace_audio import record_trace_with_audio
+from martian.evals.trace_audio import prepare_trace, record_trace_with_audio
 
 if TYPE_CHECKING:
     from mlflow.entities import TraceInfo
@@ -163,6 +163,7 @@ class RunRecorder:
         limits: RunLimits | None = None,
         matrix: dict[str, Any] | None = None,
         cache: dict[str, Any] | None = None,
+        diagnostic: str | None = None,
     ) -> None:
         """``limits`` are the run's (``provenance.limits`` when it has any), and ``matrix`` the run's
         combination of the suite's matrix, as ``provenance.matrix`` holds it, for a suite with a
@@ -184,7 +185,9 @@ class RunRecorder:
         self.home = home
         self.suite = suite
         self.matrix = matrix
+        self.diagnostic = diagnostic
         self.cache = cache
+        self._review: dict[str, Any] = {}
         self._cache_used: dict[str, Any] | None = None
         self._metric_reports: dict[str, list[dict[str, Any]]] = {}
         self.run: Run | None = None
@@ -257,6 +260,8 @@ class RunRecorder:
             "dataset": {"name": suite.dataset_name, "digest": suite.dataset_digest},
             "sdk_version": __version__,
         }
+        if self.diagnostic:
+            provenance["diagnostic"] = {"only": self.diagnostic}
         if repeats is not None:
             provenance["repeats"] = repeats
         if suite.case_gate is not None:
@@ -332,6 +337,19 @@ class RunRecorder:
     def finish(self) -> Run:
         """Record that every case has a result."""
         return _wait(self._end("completed", ""))
+
+    def review(self, reliability: dict[str, Any] | None, comparison: dict[str, Any] | None) -> None:
+        if reliability:
+            self._review["reliability"] = reliability
+        if comparison:
+            review = comparison["review"]
+            self._review["release_review"] = {
+                "baseline_id": review["baseline"]["run_id"],
+                "conclusion": review["conclusion"],
+                "gate": review["gate"],
+                "remediation": review["remediation"],
+                "changed": review["changed"],
+            }
 
     def used_cache(self, report: dict[str, Any]) -> None:
         """Keep the run's use of the cache of model calls, with its counts, for ``provenance.cache``
@@ -425,6 +443,7 @@ class RunRecorder:
             if self._cache_used is not None:
                 provenance["cache"] = {"on": True, **self._cache_used}
             provenance.update(self._metric_reports)
+            provenance.update(self._review)
             if provenance != current.provenance:
                 changes["provenance"] = provenance
             finished = current.model_copy(update=changes)
@@ -462,10 +481,11 @@ class RunRecorder:
                 traced += attempt_ids
             if traces and case.trace is not None:
                 trace, source = self._trace(case, result, case_scores)
-                saved = await record_trace_with_audio(self.store, SINGLE_USER, trace, source=source)
-                stored = {score.scorer: score.store for score in saved.scores}
+                prepared, attachments = prepare_trace(trace, source)
+                created = await self.store.append_trace(SINGLE_USER, prepared, attachments=attachments)
+                stored = {score.scorer: score.store for score in created}
                 case_scores = [
-                    score.model_copy(update={"trace_id": saved.id, "store": stored.get(score.scorer, StoreRef())})
+                    score.model_copy(update={"trace_id": trace.id, "store": stored.get(score.scorer, StoreRef())})
                     for score in case_scores
                 ]
                 ended = (
@@ -475,10 +495,10 @@ class RunRecorder:
                     update={
                         "latency_ms": trace.latency_ms,
                         "finished_at": ended or result.finished_at,
-                        "store": StoreRef(trace_id=saved.id),
+                        "store": StoreRef(trace_id=trace.id),
                     }
                 )
-                traced.append(saved.id)
+                traced.append(trace.id)
             results.append(result)
             scores += case_scores
             self._statuses[result.case_id] = result.status

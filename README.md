@@ -3,6 +3,30 @@
 The Python SDK and CLI for **Martian Protect**: security evals and adversarial
 red teaming for AI agents, runnable from code and from CI.
 
+## Run an evaluation without a key
+
+From a checkout that includes this quickstart, install the Evals extra in a clean
+Python 3.12 environment. The example creates a new folder and runs entirely locally.
+
+```bash
+python -m pip install '.[evals]'
+martian evals init routing --example routing
+martian evals validate routing/evals.yaml
+martian evals run routing/evals.yaml
+martian evals report routing/results --format html --output routing.html
+martian evals run routing/wrong.yaml
+```
+
+Expect two passes, then one intentional failure. Suite exits are 0 for a passing
+gate, 1 for a failed gate and 2 for errors, incomplete work or a diagnostic subset.
+Inspect results with `martian ui`. The [local guide](docs/evals.md#local-quickstart)
+covers repeat runs, safe exports and comparisons.
+
+For HTTP targets, use `target: {url: "http://127.0.0.1:8080/route", body: {message: "{{input}}"}, response_path: route}`
+with your own local service. Only 2xx succeeds at the transport layer. Before
+[converting Promptfoo](docs/evals-core.md#promptfoo-results-and-configs), explicitly
+test `validateStatus: 'status >= 200 && status < 300'` in the source suite.
+
 ## Run evals with your own model key
 
 No Martian account is needed for local evals. Install, write one suite file, run it:
@@ -52,7 +76,7 @@ pull request with the last result of `main` and name the cases that went from pa
 
 ## What is in the package
 
-SDK 0.4.0 adds local Findings, Remediation Reports, read-only MCP tools, XML checks and strict
+The SDK includes local Findings, Remediation Reports, read-only MCP tools, XML checks and strict
 Promptfoo and Marsfoo migration. The wheel includes the matching Evals and Red Team workbench.
 
 - `martian evals run`: a suite file run locally, as above.

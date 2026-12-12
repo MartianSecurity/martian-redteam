@@ -105,9 +105,21 @@ def test_derived_metrics_keep_prompt_columns_and_recompute_from_reused_results(t
 
     messages = []
     second = run_suite(path, home=home, progress=messages.append)
-    assert not any("cases graded" in message for message in messages)
+    assert not any("cases processed" in message for message in messages)
     assert results.read_bytes() == saved
     assert [row["score"] for row in second["derived_metrics"] if row["name"] == "normalized"] == [5, 1]
+
+
+def test_bundle_refuses_a_changed_part_before_creating_output(tmp_path):
+    from martian.evals.bundle import run_bundle
+
+    out = tmp_path / "converted"
+    config = {"prompts": ["Rail"], "providers": ["echo"], "tests": [{"assert": [{"type": "equals", "value": "Rail"}]}]}
+    write_conversion(convert_promptfoo_config(config_file(tmp_path, config), output=out), out, strict=True)
+    (out / "cases.jsonl").write_text("{}")
+    with pytest.raises(ValueError, match="Changed bundle part"):
+        run_bundle(out / "manifest.json", tmp_path / "run")
+    assert not (tmp_path / "run").exists()
 
 
 def test_strict_conversion_keeps_each_cases_checks_and_rolls_up_the_whole_prompt(tmp_path):
@@ -441,7 +453,7 @@ def test_strict_all_providers_does_not_write_an_incomplete_matrix(tmp_path):
     assert not out.exists()
     partial = CliRunner().invoke(app, cli)
     assert partial.exit_code == 0 and "has no native SDK mapping" in partial.output
-    assert sorted(p.name for p in out.iterdir()) == ["cases-provider-1.jsonl", "evals-provider-1.yaml"]
+    assert sorted(p.name for p in out.iterdir()) == ["cases-provider-1.jsonl", "evals-provider-1.yaml", "manifest.json"]
 
 
 def test_without_a_target_the_suite_grades_each_tests_provider_output(tmp_path):
@@ -864,6 +876,7 @@ def test_the_command_writes_the_suites_and_prints_what_it_left_out(tmp_path):
         "evals-2.yaml",
         "evals-3.yaml",
         "evals.yaml",
+        "manifest.json",
     ]
     # Without a target or stored replies nothing converts, and nothing is written.
     empty = CliRunner().invoke(app, ["evals", "convert", "promptfoo", str(CONFIG), "--output", str(tmp_path / "none")])

@@ -121,6 +121,7 @@ def test_a_regression_beyond_noise_fails_the_gate_and_names_each_case(tmp_path):
     result = run(suite, tmp_path / "pr", "--baseline", str(tmp_path / "main"))
     assert result.exit_code == 1, result.output
     found = json.loads((tmp_path / "pr" / baseline.COMPARISON).read_text(encoding="utf-8"))
+    assert found["review"]["conclusion"] == "worse"
     assert (found["label"], found["gate"]) == ("worse", "failed")
     significance = found["significance"]
     assert (significance["compared"], significance["improved"], significance["regressed"]) == (40, 2, 12)
@@ -161,6 +162,7 @@ def test_a_failed_case_with_no_result_in_the_baseline_fails_the_gate(tmp_path):
     found = json.loads((tmp_path / "pr" / baseline.COMPARISON).read_text(encoding="utf-8"))
     assert (found["label"], found["gate"]) == ("within_noise", "failed")
     assert (found["new"], found["changed"], found["unpaired_failures"]) == (["new"], ["q1"], ["q1", "new"])
+    assert found["review"]["conclusion"] == "inconclusive"
     assert found["significance"]["compared"] == 39
     assert "Failed with no result in the baseline to compare with, which fails the gate: q1, new" in result.output
 

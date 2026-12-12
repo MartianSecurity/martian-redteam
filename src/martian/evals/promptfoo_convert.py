@@ -23,6 +23,7 @@ See ``docs/evals-core.md`` for the mapping table.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -48,7 +49,7 @@ from martian.evals._promptfoo_inputs import (
     read_text,
     yaml_data,
 )
-from martian.evals._promptfoo_providers import NativeProvider, native_provider, provider_display
+from martian.evals._promptfoo_providers import NativeProvider, classify_http_status, native_provider, provider_display
 from martian.evals._rubric_prompt import JUDGE_PROMPT, JudgePrompt
 from martian.evals.case_gate import AssertionSet, CaseChecks, CaseGate
 from martian.evals.derived_metrics import DerivedMetrics
@@ -83,6 +84,7 @@ class ConvertedSuite:
     cases: int
     checks: tuple[str, ...]
     source_provider: str | None = None
+    provider_index: int | None = None
 
 
 @dataclass(frozen=True)
@@ -93,6 +95,7 @@ class Conversion:
     suites: list[ConvertedSuite]
     unconverted: list[Unconverted]
     compatibility: list[Unconverted] = field(default_factory=list)
+    source_digest: str = ""
 
     @property
     def strict_blockers(self) -> list[Unconverted]:
@@ -1139,6 +1142,7 @@ class _ProviderSuites:
     groups: list[list[_Test]]
     suffix: str
     display: str | None
+    provider_index: int | None
     derived_metrics: DerivedMetrics | None
 
 
@@ -1213,7 +1217,16 @@ def convert_promptfoo_config(
     if all_providers and (provider is not None or target is not None):
         raise PromptfooConfigError("--all-providers uses the source providers and cannot take --provider or --target")
     path = path.expanduser().resolve()
-    raw = yaml_data(read_text(path), path.name)
+    try:
+        if not path.is_file():
+            raise PromptfooConfigError(f"{path.name}: no regular file at this path")
+        original = path.read_bytes()
+        contents = original.decode("utf-8-sig")
+    except OSError as error:
+        raise PromptfooConfigError(f"cannot read {path.name}: {error.strerror or type(error).__name__}") from None
+    except UnicodeError:
+        raise PromptfooConfigError(f"{path.name}: expected UTF-8 text") from None
+    raw = yaml_data(contents, path.name)
     if not isinstance(raw, dict) or "prompts" not in raw:
         raise PromptfooConfigError(f"{path.name} is not a promptfoo config: it has no prompts")
     suite_target, called = _target(target, output)
@@ -1268,6 +1281,7 @@ def convert_promptfoo_config(
             compatibility=notes.compatibility,
             description=description if isinstance(description, str) else "",
             source_provider=plan.display,
+            provider_index=plan.provider_index,
             derived_metrics=plan.derived_metrics,
         )
         for plan in compiled
@@ -1275,7 +1289,13 @@ def convert_promptfoo_config(
             [plan.groups] if plan.groups and plan.derived_metrics is not None else [[group] for group in plan.groups], 1
         )
     ]
-    return Conversion(config=path, suites=suites, unconverted=notes.found, compatibility=notes.compatibility)
+    return Conversion(
+        config=path,
+        source_digest=hashlib.sha256(original).hexdigest(),
+        suites=suites,
+        unconverted=notes.found,
+        compatibility=notes.compatibility,
+    )
 
 
 def _convert_provider(
@@ -1306,6 +1326,17 @@ def _convert_provider(
         except (ValueError, PromptfooConfigError) as error:
             provider_problem = str(error)
     if native is not None:
+        if (
+            not native.chat
+            and isinstance(model, dict)
+            and classify_http_status(model.get("config", {})) == "implicit_any"
+        ):
+            notes.review(
+                chosen[0][0],
+                "validateStatus",
+                "Promptfoo accepts any HTTP status by default. Martian requires 2xx. "
+                "Set validateStatus: 'status >= 200 && status < 300' in the source and rerun it before conversion.",
+            )
         suite_target, called = native.target, "calls the HTTP endpoint"
     if suffix and native is None and not echo:
         where = chosen[0][0]
@@ -1378,7 +1409,7 @@ def _convert_provider(
     display = _one_line(_provider_name(chosen[0][1])) if explicitly_selected or suffix or native is not None else None
     grouped = list(groups.values())
     metrics = _provider_metrics(source.derived_metrics, grouped, display, notes)
-    return _ProviderSuites(suite_target, grouped, suffix, display, metrics)
+    return _ProviderSuites(suite_target, grouped, suffix, display, provider_index, metrics)
 
 
 def _provider_metrics(
@@ -1840,6 +1871,7 @@ def _suite(
     compatibility: list[Unconverted],
     description: str,
     source_provider: str | None,
+    provider_index: int | None,
     derived_metrics: DerivedMetrics | None,
 ) -> ConvertedSuite:
     suffix = f"{prefix}-{number}" if number > 1 else prefix
@@ -1898,6 +1930,7 @@ def _suite(
         cases=len(cases),
         checks=tuple(scorer.name for scorer in scorers),
         source_provider=source_provider,
+        provider_index=provider_index,
     )
 
 
@@ -1911,6 +1944,10 @@ def write_conversion(conversion: Conversion, folder: Path, *, strict: bool = Fal
         files[suite.suite_file] = suite.suite
         files[suite.data_file] = suite.data
     folder = folder.expanduser()
+    if conversion.suites:
+        from martian.evals.bundle import MANIFEST, manifest
+
+        files[MANIFEST] = manifest(conversion)
     if there := sorted(name for name in files if os.path.lexists(folder / name)):
         raise PromptfooConfigError(f"{folder} already has {', '.join(there)}; give another --output folder")
     written: list[Path] = []
@@ -1918,7 +1955,7 @@ def write_conversion(conversion: Conversion, folder: Path, *, strict: bool = Fal
         folder.mkdir(parents=True, exist_ok=True)
         for name, content in files.items():
             path = folder / name
-            with path.open("x", encoding="utf-8") as handle:
+            with path.open("x", encoding="utf-8", newline="") as handle:
                 written.append(path)
                 handle.write(content)
     except (OSError, UnicodeError) as error:

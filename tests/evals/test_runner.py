@@ -153,6 +153,45 @@ def test_a_case_group_must_be_text(tmp_path):
         run_suite(write_suite(tmp_path))
 
 
+def test_report_requires_matching_artifacts_and_opt_in_for_content(tmp_path):
+    import csv
+
+    from martian.evals.local_reports import write_report
+
+    write_jsonl(tmp_path, [{**CASES[0], "id": "=1+1", "output": " +private<script>cannot</script>"}])
+    run_suite(write_suite(tmp_path))
+    folder = tmp_path / "results"
+    page = tmp_path / "review.html"
+    write_report(folder, page, "html")
+    assert "private" not in page.read_text() and "=1+1" not in page.read_text()
+    raw = tmp_path / "review.csv"
+    write_report(folder, raw, "csv", raw=True)
+    with raw.open(newline="") as handle:
+        _, case = csv.reader(handle)
+    assert case[0] == "'=1+1" and case[-1].startswith("' +private")
+    (folder / "results.jsonl").write_text("")
+    with pytest.raises(ValueError, match="disagree"):
+        write_report(folder, tmp_path / "partial.csv", "csv")
+    assert not (tmp_path / "partial.csv").exists()
+
+
+def test_diagnostic_filter_rejects_drift_and_cannot_gate_a_full_run(tmp_path):
+    write_jsonl(tmp_path)
+    suite = write_suite(tmp_path)
+    parent, subset = tmp_path / "parent", tmp_path / "subset"
+    run_suite(suite, output=parent)
+    snapshot = (parent / "verdicts.json").read_bytes()
+    result = run_suite(suite, output=subset, from_run=parent, only="failed")
+    assert result["cases"] == 2 and runner.combination_gate(result, None) == "error"
+    assert snapshot == (parent / "verdicts.json").read_bytes()
+    assert ET.parse(subset / "junit.xml").find(".//property[@name='full_suite_gate']").get("value") == "ineligible"
+    with pytest.raises(ValueError, match="verdicts"):
+        run_suite(suite, output=tmp_path / "fresh", baseline=subset)
+    write_jsonl(tmp_path, [*CASES[:-1], {**CASES[-1], "input": "edited"}])
+    with pytest.raises(ConfigError, match="changed"):
+        run_suite(suite, output=tmp_path / "new", from_run=parent, only="failed")
+
+
 def test_rerun_skips_finished_cases_and_fresh_starts_over(tmp_path):
     write_jsonl(tmp_path)
     suite = write_suite(tmp_path)
@@ -577,6 +616,8 @@ def test_the_command_prints_why_url_target_calls_failed(tmp_path, agent_server, 
     result = CliRunner().invoke(app, ["evals", "run", str(suite)])
     assert result.exit_code == 2
     assert "2 case(s): the target returned HTTP 401" in result.output
+    assert "2/2 cases processed" in result.output
+    assert "Coverage: 0/2 graded" in result.output
 
 
 def test_a_case_missing_a_named_input_says_so(tmp_path, agent_server, monkeypatch):
