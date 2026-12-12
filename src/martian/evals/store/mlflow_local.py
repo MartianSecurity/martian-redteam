@@ -321,11 +321,11 @@ class MlflowStore:
             self._ready.add(name)
         return name
 
-    async def _call(self, principal: Principal, work: Callable[[], T]) -> T:
+    async def _call(self, principal: Principal, work: Callable[[], T], *, operation: str | None = None) -> T:
         """Run ``work`` in the principal's workspace, on a thread. An error MLflow raises becomes a
         ``StoreError`` naming the method ``work`` belongs to (:func:`_store_error`)."""
         workspace = await asyncio.to_thread(self._workspace, principal)
-        operation = operation_name(work)
+        operation = operation or operation_name(work)
 
         def run() -> T:
             with ServerWorkspaceContext(workspace):
@@ -661,6 +661,15 @@ class MlflowStore:
     async def record_trace(
         self, principal: Principal, trace: Trace, *, attachments: dict[str, bytes] | None = None
     ) -> Trace:
+        await self.append_trace(principal, trace, attachments=attachments)
+        saved = await self.get_trace(principal, trace.project_id, trace.id)
+        assert saved is not None
+        return saved
+
+    async def append_trace(
+        self, principal: Principal, trace: Trace, *, attachments: dict[str, bytes] | None = None
+    ) -> list[Score]:
+        """Return the newly stored assessments without fetching the full trace and spans again."""
         trace = map_trace(trace)
 
         def work() -> None:
@@ -726,12 +735,9 @@ class MlflowStore:
                         replace(info, request_time=spanned.request_time, execution_duration=spanned.execution_duration)
                     )
 
-        await self._call(principal, work)
-        for score in trace.scores:
-            await self.log_score(principal, trace.project_id, trace.id, score)
-        saved = await self.get_trace(principal, trace.project_id, trace.id)
-        assert saved is not None
-        return saved
+        # Keep the public operation name in sanitized database errors on both write paths.
+        await self._call(principal, work, operation="record_trace")
+        return [await self.log_score(principal, trace.project_id, trace.id, score) for score in trace.scores]
 
     def _local_trace_artifacts(self, info: TraceInfo) -> Path | None:
         directory = local_trace_path(info.tags.get(MLFLOW_ARTIFACT_LOCATION, ""))
@@ -940,7 +946,8 @@ class MlflowStore:
             if infos:
                 self._store.link_traces_to_run([info.trace_id for info in infos], found.info.run_id)
             for info in infos:
-                self._store.set_trace_tag(info.trace_id, "martian.run_id", run_id)
+                if info.tags.get("martian.run_id") != run_id:
+                    self._store.set_trace_tag(info.trace_id, "martian.run_id", run_id)
 
         await self._call(principal, work)
 

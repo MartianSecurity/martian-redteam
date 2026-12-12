@@ -49,7 +49,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from martian.evals.stats import compare_outcomes
+from martian.evals.stats import compare_outcomes, proportion_interval
 
 VERDICTS = "verdicts.json"
 """Each case's verdicts, written by every suite-file run; a later run's baseline."""
@@ -114,16 +114,19 @@ def _readable(found: Any) -> bool:
     cases = found.get("cases") if isinstance(found, dict) else None
     return (
         isinstance(cases, list)
+        and not found.get("diagnostic")
         and found.get("format") == FORMAT
         and isinstance(found.get("checks"), dict)
         and all(
             isinstance(case, dict)
             and isinstance(case.get("id"), str)
             and isinstance(case.get("digest"), str)
-            and case.get("passed") in (True, False, None)
+            and "passed" in case
+            and (case["passed"] is None or isinstance(case["passed"], bool))
             and isinstance(case.get("checks"), dict)
             for case in cases
         )
+        and len(cases) == len({case["id"] for case in cases})
     )
 
 
@@ -226,6 +229,7 @@ def compare(baseline: Mapping[str, Any], candidate: Mapping[str, Any], *, source
     before = {case["id"]: case for case in baseline["cases"]}
     ran = {case["id"] for case in candidate["cases"]}
     security: Collection[str] = candidate["security"]
+    paired: list[str] = []
     old: list[bool] = []
     now: list[bool] = []
     regressed: list[dict[str, Any]] = []
@@ -242,6 +246,7 @@ def compare(baseline: Mapping[str, Any], candidate: Mapping[str, Any], *, source
         elif earlier["passed"] is None or case["passed"] is None:
             unpaired["unverified"].append(case["id"])
         else:
+            paired.append(case["id"])
             old.append(earlier["passed"])
             now.append(case["passed"])
             if earlier["passed"] and not case["passed"]:
@@ -268,15 +273,47 @@ def compare(baseline: Mapping[str, Any], candidate: Mapping[str, Any], *, source
     label = None if found is None else found.label
     earlier_checks: Mapping[str, str] = baseline["checks"]
     checks: Mapping[str, str] = candidate["checks"]
+    missing = [case_id for case_id in before if case_id not in ran]
+    complete = bool(paired) and not (
+        missing
+        or any(unpaired.values())
+        or checks != earlier_checks
+        or baseline.get("attempts") != candidate.get("attempts")
+        or baseline.get("incomplete")
+        or candidate.get("incomplete")
+        or baseline.get("code_digest") != candidate.get("code_digest")
+    )
+    gate = "failed" if label == "worse" or leaked or failures else "passed"
+
+    def side(run: Mapping[str, Any], outcomes: list[bool]) -> dict[str, Any]:
+        return {
+            "run_id": run.get("run_id"),
+            "passed": sum(outcomes),
+            "confidence_95": list(interval) if (interval := proportion_interval(outcomes)) else None,
+            "attempts": run.get("attempts"),
+            "reliability": run.get("reliability"),
+        }
+
     return {
         "baseline": source,
+        "review": {
+            "version": 1,
+            "paired_ids": paired,
+            **unpaired,
+            "missing": missing,
+            "baseline": side(baseline, old),
+            "candidate": side(candidate, now),
+            "conclusion": label if complete and label in ("better", "worse") else "inconclusive",
+            "gate": gate,
+            "remediation": None,
+        },
         "label": label,
         "significance": None if found is None else asdict(found),
         "regressed": regressed,
         "improved": improved,
         "security_regressed": leaked,
         **unpaired,
-        "missing": [case_id for case_id in before if case_id not in ran],
+        "missing": missing,
         "unpaired_failures": failures,
         "checks": {
             "added": [name for name in checks if name not in earlier_checks],
@@ -284,7 +321,7 @@ def compare(baseline: Mapping[str, Any], candidate: Mapping[str, Any], *, source
             "changed": [name for name in checks if name in earlier_checks and earlier_checks[name] != checks[name]],
         },
         "attempts": {"baseline": baseline.get("attempts"), "candidate": candidate.get("attempts")},
-        "gate": "failed" if label == "worse" or leaked or failures else "passed",
+        "gate": gate,
     }
 
 

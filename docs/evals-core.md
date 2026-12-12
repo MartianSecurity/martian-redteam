@@ -3975,6 +3975,14 @@ the results promptfoo writes for that config with its two providers, also writte
 [`tests/evals/promptfoo`](../tests/evals/promptfoo) has results promptfoo 0.125.1 wrote itself,
 for a config with two prompts and two Python providers that answer from a table.
 
+### Importing HTTP outcomes
+
+An archive preserves Promptfoo's original row verdict, even if the provider
+returned a non-2xx HTTP status. The CLI and local UI flag those passes using
+`provenance.promptfoo.http_mismatches` (case ID to integer status). They cannot
+establish equivalent native checks. Missing status metadata remains unknown.
+A row does not establish the source process's exit code.
+
 ### Imported results
 
 The importer reads promptfoo's JSON output file (`evalId`, `results`, `config`, `shareableUrl`,
@@ -4038,6 +4046,22 @@ Reimporting an evidence-bearing archive recorded by an older SDK creates a new s
 the newly supported evidence. The earlier run and its reviews remain available.
 
 ### Converted configs
+
+For HTTP providers, test `validateStatus: 'status >= 200 && status < 300'`
+in Promptfoo first. Martian always treats non-2xx as errors. An omitted rule
+warns in best-effort mode and blocks strict conversion. Custom rules are
+unsupported and never evaluated. Review any fallback target before use.
+
+The converter writes `manifest.json` last. Version 1 records the original
+config SHA-256, provider, zero-based provider, prompt and test positions,
+case IDs, expected converted count, file hashes and omissions. Treat the
+manifest and code as trusted inputs. Hashes detect changed parts, not a
+maliciously replaced manifest. From the parent of `suites`, run
+`martian evals run-bundle suites/manifest.json --output complete-run`.
+The command checks every part before executing, uses a new output directory,
+disables cache and resume and writes `bundle.json`. Read each part's results
+for details. A known migration gap, error or incomplete run exits 2, an
+ordinary check failure exits 1 and a fully passing bundle exits 0.
 
 Run `--strict --dry-run` to check a migration before using the resulting suites as CI gates.
 `--strict` exits with code 2 and leaves the output untouched when the converter finds an

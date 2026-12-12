@@ -1,0 +1,1 @@
+var e=`mx-auto w-full max-w-[calc(var(--wrap)_+_var(--gutter)_*_2)] px-[18px] min-[701px]:px-(--gutter)`;export{e as t};

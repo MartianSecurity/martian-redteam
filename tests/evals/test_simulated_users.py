@@ -340,6 +340,15 @@ def test_with_repeats_each_attempt_is_a_simulated_conversation_of_its_own(tmp_pa
     assert summary["simulator"]["cases"] == 2 and summary["conversations"]["turns"]["total"] == 10
 
 
+def resume_message(summary, messages):
+    # The runner warns before progress when the OS cannot hide files from the target.
+    if not summary["target_isolation"]["files_hidden"]:
+        assert messages[0].startswith(summary["target_isolation"]["reason"])
+        assert "the target can read the suite file" in messages[0]
+        return messages[1]
+    return messages[0]
+
+
 def test_changing_the_simulator_grades_only_the_simulated_cases_again(tmp_path, fake):
     path = example(tmp_path)
     scripted = json.loads((CONVERSATION / "cases.jsonl").read_text().splitlines()[0])
@@ -349,8 +358,9 @@ def test_changing_the_simulator_grades_only_the_simulated_cases_again(tmp_path, 
     path.write_text(path.read_text().replace("temperature: 0.7", "temperature: 0.2"), encoding="utf-8")
     messages: list[str] = []
     again = run_suite(path, progress=messages.append)
-    assert again["invalidated"] == 2 and messages[0].startswith("3 cases, 1 already done")
-    assert "2 with a simulated user played by openai:/your-model" in messages[0]
+    progress = resume_message(again, messages)
+    assert again["invalidated"] == 2 and progress.startswith("3 cases, 1 already done")
+    assert "2 with a simulated user played by openai:/your-model" in progress
 
 
 # ---------- the run's token limit counts the simulator (MartianSecurity/martian-notes#359) ----------
@@ -379,7 +389,7 @@ def test_a_run_with_simulated_users_stops_at_its_token_limit_counting_the_simula
     # Run again without the limit: the finished conversation is kept, the other talks from the start.
     messages: list[str] = []
     again = run_suite(path, progress=messages.append)
-    assert messages[0].startswith("2 cases, 1 already done")
+    assert resume_message(again, messages).startswith("2 cases, 1 already done")
     assert (again["cases"], again["not_run"], again["stopped"]) == (2, 0, None)
     # Four messages and the goal verdict, each run counting its own.
     assert again["tokens_this_run"] == {"judges": 0, "simulator": 75}

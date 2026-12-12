@@ -532,6 +532,14 @@ def _run(
     finished = started + timedelta(milliseconds=duration) if started and isinstance(duration, int | float) else None
     description = found.file.config.get("description")
     source = _provenance(found, group)
+    # Preserve the archived verdict. A pass on a transport failure cannot establish native parity.
+    mismatches = {
+        identifier: status
+        for row, identifier in zip(ordered, identifiers, strict=True)
+        if _status(row) == "passed" and (status := _http_status(row)) is not None and not 200 <= status < 300
+    }
+    if mismatches:
+        source["http_mismatches"] = mismatches
     if artifacts.version is not None:
         source["artifact_version"] = artifacts.version
     media_cases: dict[str, list[str]] = {}
@@ -698,6 +706,13 @@ def _verified_verdict(
     return record["passed"] is row.success
 
 
+def _http_status(row: PromptfooResult) -> int | None:
+    metadata = (row.response or {}).get("metadata")
+    http = metadata.get("http") if isinstance(metadata, dict) else None
+    status = http.get("status") if isinstance(http, dict) else None
+    return status if type(status) is int and 100 <= status <= 599 else None
+
+
 def _case(
     row: PromptfooResult,
     *,
@@ -718,6 +733,8 @@ def _case(
     grade = row.grading_result
     metric_scores = row.named_scores if grade is None or grade.named_scores is None else grade.named_scores
     metric_weights = {} if grade is None else grade.named_score_weights or {}
+    status_code = _http_status(row)
+    mismatch = _status(row) == "passed" and status_code is not None and not 200 <= status_code < 300
     result = CaseResult(
         run_id=run_id,
         case_id=identifier,
@@ -728,7 +745,7 @@ def _case(
         output=output,
         error=error,
         latency_ms=row.latency_ms if row.latency_ms is not None and row.latency_ms >= 0 else None,
-        promptfoo_contract=_verified_contract(row, inputs) if verify_checks else None,
+        promptfoo_contract=_verified_contract(row, inputs) if verify_checks and not mismatch else None,
         named_metrics=named_metrics.recorded_metrics(metric_scores, metric_weights),
     )
     usage = row.token_usage or response.get("tokenUsage") or {}
@@ -770,6 +787,11 @@ def _case(
             "promptfoo.provider": provider_name(row.provider),
         },
         metadata=archived_metadata
+        | (
+            {"promptfoo.http_status": str(status_code), "promptfoo.http_mismatch": str(mismatch).lower()}
+            if status_code is not None
+            else {}
+        )
         | {
             key: value
             for key, value in (

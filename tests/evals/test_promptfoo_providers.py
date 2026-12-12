@@ -75,6 +75,7 @@ def test_one_converted_run_scores_live_and_stored_outputs(tmp_path, endpoint, mo
             "config": {
                 "url": f"{base}/answer",
                 "method": "POST",
+                "validateStatus": "status >= 200 && status < 300",
                 "headers": {"Authorization": "Bearer {{env.MIGRATION_FIXTURE_KEY}}"},
                 "body": {"question": "{{prompt}}"},
                 "transformResponse": "(payload) => payload.items[0]['reply-text']",
@@ -114,6 +115,7 @@ def test_http_provider_preserves_request_shape_and_replays_recorded_cases(tmp_pa
             "config": {
                 "url": "{{ env.MIGRATION_FIXTURE_URL }}/answer",
                 "method": "POST",
+                "validateStatus": "status >= 200 && status < 300",
                 "headers": {"Authorization": "Bearer {{env.MIGRATION_FIXTURE_KEY}}"},
                 "body": [
                     {"text": "{{prompt}}", "region": "{{region.name}}", "limit": "{{limit}}", "roles": '["user"]'}
@@ -191,6 +193,8 @@ def test_chat_provider_preserves_system_messages_and_generation_options(tmp_path
     [
         ({"headers": {"Authorization": "Bearer inline-example"}}, "environment references for credential headers"),
         ({"transformResponse": "json.items.map(item => item.reply)"}, "response selector must be a JSON property path"),
+        ({}, "Promptfoo accepts any HTTP status by default"),
+        ({"validateStatus": "file://validator.js"}, "unsupported validateStatus"),
         ({"method": "GET"}, "requires method: POST"),
     ],
 )

@@ -6,7 +6,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from martian.evals._promptfoo_inputs import PromptfooConfigError
@@ -206,8 +206,23 @@ def _only(config: dict[str, Any], allowed: set[str] | frozenset[str]) -> None:
         raise PromptfooConfigError(f"unsupported provider settings: {', '.join(fields)}")
 
 
+def classify_http_status(config: dict[str, Any]) -> Literal["explicit_2xx", "implicit_any", "unsupported"]:
+    """Recognize the declarative expression only. Never run a provider script."""
+    if "validateStatus" not in config:
+        return "implicit_any"
+    rule = config["validateStatus"]
+    if isinstance(rule, str) and re.fullmatch(r"\s*status\s*>=\s*200\s*&&\s*status\s*<\s*300\s*", rule):
+        return "explicit_2xx"
+    return "unsupported"
+
+
 def _http(identifier: str, config: dict[str, Any]) -> NativeProvider:
-    _only(config, {"url", "method", "headers", "body", "transformResponse", "responseParser", "maxRetries"})
+    _only(
+        config,
+        {"url", "method", "headers", "body", "transformResponse", "responseParser", "maxRetries", "validateStatus"},
+    )
+    if classify_http_status(config) == "unsupported":
+        raise PromptfooConfigError("unsupported validateStatus. Native HTTP requires status >= 200 && status < 300")
     if config.get("method") != "POST":
         raise PromptfooConfigError("HTTP conversion requires method: POST")
     if config.get("maxRetries", 0) != 0:
