@@ -175,6 +175,30 @@ def test_report_requires_matching_artifacts_and_opt_in_for_content(tmp_path):
     assert not (tmp_path / "partial.csv").exists()
 
 
+def test_report_uses_only_active_resumed_rows_and_rejects_swapped_content(tmp_path):
+    from martian.evals.local_reports import write_report
+
+    suite = write_suite(tmp_path)
+    write_jsonl(tmp_path)
+    run_suite(suite)
+    write_jsonl(tmp_path, CASES[:1])
+    run_suite(suite)
+    folder = tmp_path / "results"
+    current = tmp_path / "current.csv"
+    write_report(folder, current, "csv", raw=True)
+    assert len(current.read_text().splitlines()) == 2
+    assert CASES[0]["output"] in current.read_text()
+
+    log = folder / "results.jsonl"
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    active = next(row for row in reversed(rows) if row["id"] == CASES[0]["id"])
+    active["output"] = "unrelated response"
+    log.write_text(json.dumps(active) + "\n")
+    with pytest.raises(ValueError, match="disagree"):
+        write_report(folder, tmp_path / "wrong.html", "html", raw=True)
+    assert not (tmp_path / "wrong.html").exists()
+
+
 def test_diagnostic_filter_rejects_drift_and_cannot_gate_a_full_run(tmp_path):
     write_jsonl(tmp_path)
     suite = write_suite(tmp_path)

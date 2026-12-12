@@ -2849,6 +2849,7 @@ def _run_one(
     from martian.evals.judges import RUBRIC_SCORE_KEY
     from martian.evals.limits import Budget
     from martian.evals.local import data_folder
+    from martian.evals.local_reports import report_digest
     from martian.evals.run_record import GradedCase, RunRecorder
 
     suite, base, cases, path = plan.suite, plan.base, plan.cases, plan.path
@@ -3539,6 +3540,7 @@ def _run_one(
             (folder / baselines.COMPARISON).write_text(text, encoding="utf-8")
         else:
             (folder / baselines.COMPARISON).unlink(missing_ok=True)
+        summary["report_digest"] = report_digest(found, ordered)
         # Write the summary before marking the run complete. A failed write must fail the run.
         phases = {
             "open": opened - opening,

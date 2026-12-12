@@ -44,7 +44,11 @@ without invoking a target. Init and report refuse existing destinations.
 - **Export.** Use `martian evals report DIR --format html --output review.html`
   or CSV on a complete suite or individual matrix part. Keep `summary.json`,
   `results.jsonl` and `verdicts.json` together. Reports use opaque IDs and
-  general error categories. `--include-content` includes IDs, inputs and outputs
+  general error categories. New summaries use `report_digest` to check the
+  verdicts and latest active results. This lets a resumed run omit removed cases
+  and detects accidentally mixed files. Older runs use ID, verdict and count
+  checks and reject extra case IDs. Keep the source folder trusted.
+  `--include-content` includes IDs, inputs and outputs
   that may be sensitive. Treat downloaded files accordingly. The full-store
   `export` command is separate.
 - **Resume or retry.** The same output folder resumes completed cases. `--fresh`

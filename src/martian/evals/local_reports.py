@@ -7,6 +7,7 @@ import html
 import io
 import json
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,11 @@ def _reason(row: dict[str, Any]) -> str:
     return "Target error" if message else "Grading error"
 
 
+def report_digest(verdicts: dict[str, Any], records: Iterable[dict[str, Any]]) -> str:
+    """Bind the final verdicts to the active result rows in case order, excluding resume history."""
+    return baseline.digest([baseline.digest(verdicts), *(baseline.digest(row) for row in records)])
+
+
 def _cells(folder: Path, raw: bool) -> tuple[dict[str, Any], list[list[str]]]:
     summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
     verdicts = baseline.load(folder)
@@ -88,12 +94,14 @@ def _cells(folder: Path, raw: bool) -> tuple[dict[str, Any], list[list[str]]]:
                 ]
             )
         rows.append(values)
-    if (
-        not seen
-        or seen != set(records)
-        or len(seen) != summary["cases"]
-        or any(summary[k] != v for k, v in counts.items())
-    ):
+    if not seen or len(seen) != summary["cases"] or any(summary[k] != v for k, v in counts.items()):
+        raise ValueError("Incomplete or inconsistent run artifacts")
+    if "report_digest" in summary:
+        active = (records[case["id"]] for case in verdicts["cases"])
+        if summary["report_digest"] != report_digest(verdicts, active):
+            raise ValueError("Results and verdicts disagree with the saved summary")
+    elif seen != set(records):
+        # Older runs cannot distinguish inactive records from an incomplete verdict file.
         raise ValueError("Incomplete or inconsistent run artifacts")
     return summary, rows
 
