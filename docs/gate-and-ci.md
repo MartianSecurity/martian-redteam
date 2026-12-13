@@ -227,6 +227,42 @@ request with the last result of `main`, case by case:
   repository's cache size), the comment says there is no baseline yet and the
   pull request is gated on its own, so any failed case fails it.
 
+## Jenkins
+
+The commands and their exit codes are the same in a Jenkins `sh` step: 0 for a
+passing gate, 1 for a failed one, 2 when the run could not start. The GitHub
+action, its pull-request comment and the job summary are GitHub only.
+[examples/jenkins/Jenkinsfile](../examples/jenkins/Jenkinsfile) is a declarative
+pipeline that validates both files, runs the evals suite and the red team
+locally, and publishes the results.
+
+- **Agent.** Linux with Python 3.12 or later. Git is not needed. A
+  `python:3.12-slim` container with 768 MiB of memory installs
+  `martian-sdk[evals]` and runs a suite of stored replies.
+- **Stages.** A step that exits 1 fails its stage and Jenkins skips the stages
+  after it. Wrap each gate in `catchError(buildResult: 'FAILURE', stageResult:
+  'FAILURE')` to run them all and still fail the build.
+- **Test report.** The `junit` step reads `junit.xml` from `martian evals run`
+  and `redteam-junit.xml` from `martian redteam run -f junit`. An evals suite
+  and its cases' class are named after the suite file's path from the workspace
+  (`suites/refunds/evals.yaml` is `suites.refunds.evals`), so two files named
+  `evals.yaml` stay apart in the report.
+- **Log.** Output that is not a terminal is plain text 200 columns wide, so
+  table cells and paths are whole. Set `COLUMNS` for another width.
+- **Data folder.** Set `MARTIAN_EVALS_HOME` to a folder in the workspace so run
+  records do not collect in the agent's home folder.
+- **Keys.** Bind the model key with `withCredentials`, which masks it in the
+  log, and only in jobs that build reviewed branches.
+- **Artifacts.** Archive `summary.json`, `junit.xml`, `verdicts.json` and the
+  red team reports. `results.jsonl` and `mlflow.db` hold inputs and replies.
+- **Persisted sessions.** `martian ci` attributes its session to the Jenkins
+  build when `JENKINS_URL` is set and GitHub's variables are not: the commit
+  from `GIT_COMMIT`, the repository from `GIT_URL` (its path only, never the
+  host or credentials), the ref from `GIT_BRANCH` or `BRANCH_NAME`, and the
+  build link from `BUILD_URL` when it is `https`. `MARTIAN_EVALS_GIT_SHA` still
+  names the commit first. A build without a git checkout has none of these, and
+  needs `MARTIAN_EVALS_GIT_SHA`.
+
 ## Limits and privacy
 
 Use small suites/concurrency first (`max_concurrent` defaults to 2). Admission

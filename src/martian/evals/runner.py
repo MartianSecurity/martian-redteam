@@ -2274,6 +2274,20 @@ def _junit_properties(summary: dict[str, Any]) -> list[str]:
     ]
 
 
+def junit_suite_name(path: str | Path) -> str:
+    """The JUnit suite and class name of a suite file: its path from the working folder without its
+    extension, with dots between the folders, as a test runner names a test module. Two suite files
+    of one name, such as two ``evals.yaml`` in one build, then stay apart in a CI system's test
+    report, which keys a case by its class and name. A file outside the working folder is named by
+    its own folder and its name."""
+    file = Path(path).resolve()
+    try:
+        parts = file.relative_to(Path.cwd().resolve()).with_suffix("").parts
+    except ValueError:
+        parts = (file.parent.name, file.stem)
+    return ".".join(part.replace(".", "_") for part in parts if part) or file.stem
+
+
 def write_junit(
     records: list[dict[str, Any]],
     path: Path,
@@ -3514,8 +3528,8 @@ def _run_one(
             summary["cancelled"] = True
         finalizing = time.monotonic()
         why = "the run was cancelled" if cancelled.is_set() else (stopped or {}).get("message", "")
-        # Each combination is its own testsuite, named after the suite and the combination.
-        name = path.stem if combination is None else f"{path.stem}[{combination.id}]"
+        # Each combination is its own testsuite, named after the suite file and the combination.
+        name = junit_suite_name(path) if combination is None else f"{junit_suite_name(path)}[{combination.id}]"
         write_junit(ordered, folder / "junit.xml", suite_name=name, summary=summary, not_run=not_run, stopped=why)
         found = _verdicts(suite, ordered, cases, repeat_plan if repeated else None)
         found["run_id"] = recorder.reference()["id"]

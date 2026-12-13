@@ -13,9 +13,9 @@ from uuid import uuid4
 import typer
 import yaml
 from pydantic import ValidationError
-from rich.console import Console
 from rich.table import Table
 
+from martian._console import make_console
 from martian._errors import message, reference
 from martian._privacy import safe_text
 from martian.config import ConfigError, MartianConfig
@@ -29,8 +29,8 @@ from martian_redteam.runner import _load_callback, _resolve_catalog, _run_async
 from martian_redteam.types import RiskAssessment
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
-console = Console()
-errors = Console(stderr=True)
+console = make_console()
+errors = make_console(stderr=True)
 
 
 def _version_callback(value: bool) -> None:

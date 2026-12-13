@@ -11,14 +11,14 @@ from pathlib import Path
 from typing import Annotated, Any, NoReturn
 
 import typer
-from rich.console import Console
 
+from martian._console import make_console
 from martian._privacy import safe_text
 
 import_app = typer.Typer(no_args_is_help=True, add_completion=False)
 convert_app = typer.Typer(no_args_is_help=True, add_completion=False)
-console = Console()
-errors = Console(stderr=True)
+console = make_console()
+errors = make_console(stderr=True)
 
 DATA_DIR_HELP = (
     "The local data folder that martian ui reads, as for `martian ui`. Default: MARTIAN_EVALS_HOME, else "

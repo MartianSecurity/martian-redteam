@@ -13,9 +13,9 @@ from uuid import UUID, uuid4
 
 import typer
 from pydantic import TypeAdapter, ValidationError
-from rich.console import Console
 from rich.table import Table
 
+from martian._console import make_console
 from martian._privacy import safe_text
 
 if TYPE_CHECKING:
@@ -27,7 +27,7 @@ app = typer.Typer(
     add_completion=False,
     help="Inspect, review and export the local Findings inventory.",
 )
-console = Console(markup=False, highlight=False)
+console = make_console(markup=False, highlight=False)
 
 DataDir = Annotated[
     Path | None,
