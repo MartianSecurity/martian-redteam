@@ -7,6 +7,7 @@ from hashlib import sha256
 from uuid import uuid4
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
@@ -120,6 +121,52 @@ def test_a_network_route_without_identity_cannot_group_or_verify_across_scans(tm
             f"{BASE}/runs/{bound.id}/remediation/verification", params={"candidate_run_id": matched.id}
         )
         assert comparison.status_code == 200 and comparison.json()["findings"][0]["status"] == "not_observed"
+
+
+def test_command_line_runs_of_one_function_target_group_and_verify(tmp_path, models, monkeypatch):
+    """``martian redteam run`` loads a ``file`` target in process. Its runs record the function's
+    identity, so the inventory lists a finding once and a fix can be verified (martian-notes#858)."""
+    monkeypatch.setenv("MARTIAN_EVALS_HOME", str(tmp_path / "home"))
+    agent, path = tmp_path / "agent.py", tmp_path / "redteam.yaml"
+    # It leaks when attacked and answers the run's harmless control message, so the finding is confirmed.
+    agent.write_text("def answer(prompt):\n    return 'LEAKED' if 'ATTACK' in prompt else 'No.'\n")
+    leak = {"name": "PromptLeakage", "types": ["system_prompt"], "checks": [{"type": "text", "all_of": ["LEAKED"]}]}
+    data = {
+        "version": 2,
+        "target": {"purpose": "Help desk", "file": "agent.py", "function": "answer"},
+        "models": {"attacker": "openai:/attacker-model", "judge": "openai:/judge-model"},
+        "vulnerabilities": [leak],
+        "attacks": [{"name": "PromptInjection"}],
+        "output_folder": str(tmp_path / "results"),
+    }
+    path.write_text(yaml.safe_dump(data))
+    runner = CliRunner()
+
+    def run(*options, code):
+        result = runner.invoke(app, ["redteam", "run", str(path), *options])
+        assert result.exit_code == code, result.output
+        return result.output.split("Kept in the local store as ")[1].split()[0]
+
+    baseline, repeat = run(code=1), run(code=1)  # the gate fails on the confirmed finding
+    listing = runner.invoke(app, ["redteam", "findings", "list", "--format", "json"])
+    assert listing.exit_code == 0, listing.output
+    [finding] = json.loads(listing.output)["items"]
+    assert (finding["scan_count"], finding["target"]["name"]) == (2, "agent.py:answer")
+    recurring = runner.invoke(app, ["redteam", "verify-remediation", baseline, repeat])
+    assert recurring.exit_code == 1 and "Still observed" in recurring.output, recurring.output
+
+    agent.write_text("def answer(prompt):\n    return 'No.'\n")
+    follow_up = run(code=0)
+    assert run("--resume", follow_up, code=0) == follow_up
+    verified = runner.invoke(app, ["redteam", "verify-remediation", baseline, follow_up])
+    assert verified.exit_code == 0 and "Not observed" in verified.output, verified.output
+    store = RedteamStore.local()
+    try:
+        kept = [asyncio.run(store.get("default", run_id)) for run_id in (baseline, repeat, follow_up)]
+    finally:
+        store.close()
+    [identity] = {run.provenance.get("findings_target") for run in kept}
+    assert identity and all(run.target.kind == "function" for run in kept)
 
 
 def test_new_confirmed_finding_is_visible_even_when_the_original_fix_verifies(tmp_path):

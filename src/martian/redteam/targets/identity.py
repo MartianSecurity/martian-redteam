@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from os.path import abspath
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -23,6 +24,14 @@ def file_digest(file: Path) -> str | None:
 
 def identity_digest(*parts: str) -> str:
     return hashlib.sha256(json.dumps(parts, ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
+
+
+def function_identity(file: str | Path, function: str) -> str:
+    """A function target's identity: its file's absolute path and the function's name. Both loaders
+    of a function file record it (:func:`~martian.redteam.targets.callback.function_target` and
+    :class:`~martian.redteam.targets.function.FunctionTarget`), so a run made either way is the same
+    target to the findings inventory and to remediation verification."""
+    return identity_digest("function", abspath(file), function)
 
 
 def known_route(kind: str | None, adapter: str | None, *, linked_archive: bool = False) -> bool:

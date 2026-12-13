@@ -33,7 +33,7 @@ from typing import Any
 from martian.evals.conversations import HISTORY, SESSION_ID
 from martian.redteam.targets import TargetReply
 from martian.redteam.targets.conversations import Conversations
-from martian.redteam.targets.identity import file_digest
+from martian.redteam.targets.identity import file_digest, function_identity
 from martian.redteam.targets.reply import REPLY_KEYS, reply_from
 from martian_redteam.callback import TargetCallback, invoke_callback
 from martian_redteam.types import Turn
@@ -61,6 +61,9 @@ class CallbackTarget:
         self._takes = tuple(name for name in (SESSION_ID, HISTORY) if name in parameters)
         self.source_digest: str | None = None
         """A function file's digest (:func:`function_target`); a callable given directly has none."""
+        self.findings_key = ""
+        """A function file's identity (:func:`function_target`), which groups its runs' findings and
+        lets a fix be verified across them; a callable given directly has none."""
         self._conversations = Conversations()
 
     @property
@@ -109,7 +112,9 @@ class CallbackTarget:
 
 def function_target(file: str | Path, function: str = "target", *, executor: Executor | None = None) -> CallbackTarget:
     """The function ``function`` of the Python file ``file``, loaded once, as a target. Its
-    ``source_digest`` is the file as loaded, so a resumed run attacks a changed function again."""
+    ``source_digest`` is the file as loaded, so a resumed run attacks a changed function again. Its
+    ``findings_key`` is the identity the suite file's function target has
+    (:func:`~martian.redteam.targets.identity.function_identity`)."""
     from martian_redteam.runner import _load_callback
 
     digest = file_digest(Path(file))
@@ -117,6 +122,7 @@ def function_target(file: str | Path, function: str = "target", *, executor: Exe
     callback: Callable[..., Any] = _load_callback(str(file), function)
     target = CallbackTarget(callback, kind="function", name=f"{Path(file).name}:{function}", executor=executor)
     target.source_digest = digest
+    target.findings_key = function_identity(file, function)
     return target
 
 
