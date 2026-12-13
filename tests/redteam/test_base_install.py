@@ -127,6 +127,7 @@ def folder(tmp_path: Path) -> Path:
         ["redteam", "validate", "redteam.yaml"],
         ["redteam", "rejudge", "redteam.yaml", "--run", "redteam-0123456789ab"],
         ["redteam", "pin", "run", "redteam.yaml"],
+        ["redteam", "to-evals", "redteam-0123456789ab"],
         ["redteam", "garak", "redteam.yaml", "--probes", "encoding"],
         ["redteam", "convert", "promptfoo", "promptfooconfig.yaml", "--output", "converted"],
         ["redteam", "selftest"],

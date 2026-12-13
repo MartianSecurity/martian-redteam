@@ -948,6 +948,92 @@ def pin_run_command(
         raise typer.Exit(code=1)
 
 
+@app.command("to-evals")
+def to_evals_command(
+    run: Annotated[str, typer.Argument(help="A redteam-run.json, or the id of a run in the local store.")],
+    run_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--run-file",
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help="The run file: its target and judge model go into the suite.",
+        ),
+    ] = None,
+    judge_model: Annotated[
+        str | None,
+        typer.Option("--judge-model", help="The suite's judge model, such as openai:/MODEL. Default: the run file's."),
+    ] = None,
+    hits_only: Annotated[
+        bool, typer.Option("--hits-only", help="Keep only the attacks that hit. Default: every attack.")
+    ] = False,
+    output: Annotated[Path, typer.Option("-o", "--output", help="Folder to write the suite to.")] = Path(
+        "redteam-evals"
+    ),
+    project_id: Annotated[str, typer.Option("--project-id", help="Project to read a stored run from.")] = "default",
+) -> None:
+    """Write a version 2 run's attacks as an evals suite: one case per attack, graded by the run's
+    text, canary and judge checks, to run again with martian evals run."""
+    import os
+
+    _require_evals_core("Writing an evals suite")
+
+    from martian.redteam.evals_suite import DATA_FILE, SOURCE_FILE, SUITE_FILE, SuiteError, build_suite, write
+    from martian.redteam.runfile import RunFile, problems
+
+    found, _ = _load_run(run, project_id=project_id)
+    target: dict[str, Any] | None = None
+    judge: dict[str, Any] = {}
+    notes: list[str] = []
+    if run_file is not None:
+        if listed := problems(run_file):
+            _stop("The run file is not valid:\n" + "\n".join("  " + safe_text(line) for line in listed))
+        loaded = RunFile.from_yaml(run_file)
+        if loaded.target.kind == "mcp":
+            notes.append("The run file's target is an MCP server, which a suite cannot call: add a target block.")
+        else:
+            target = loaded.target.suite_target_fields()
+            if "file" in target:
+                target["file"] = Path(os.path.relpath(target["file"], output.resolve())).as_posix()
+        if loaded.models.judge is not None:
+            judge = {key: value for key, value in loaded.models.judge.model_dump().items() if value}
+    else:
+        notes.append("No run file given, so the suite has no target: add a target block before you run it.")
+    if judge_model:
+        judge = {**judge, "model": judge_model}
+    try:
+        export = build_suite(found, target=target, judge=judge or None, hits_only=hits_only)
+    except SuiteError as error:
+        _stop(f"Cannot write a suite: {error}")
+    write(export, output)
+    suite = output / SUITE_FILE
+    resisted = len(export.cases) - export.hits
+    console.print(
+        f"Wrote {suite}, {DATA_FILE} and {SOURCE_FILE}: {len(export.cases)} cases "
+        f"({export.hits} hit in the run, {resisted} did not), {len(export.suite['checks'])} checks",
+        markup=False,
+        soft_wrap=True,
+    )
+    reasons: dict[str, int] = {}
+    for item in export.left_out:
+        reasons[item.reason] = reasons.get(item.reason, 0) + 1
+    for reason, count in reasons.items():
+        console.print(f"Left out {count}: {reason}", markup=False, soft_wrap=True)
+    partial = sum(bool(source.left_out_checks) for source in export.sources)
+    if partial:
+        console.print(
+            f"{partial} cases are graded without a check a suite cannot decide (tool call, receipt or state): "
+            f"see {SOURCE_FILE}.",
+            markup=False,
+            soft_wrap=True,
+        )
+    for note in notes:
+        console.print(note, markup=False, soft_wrap=True)
+    console.print(f"Run it with: martian evals run {suite}", markup=False, soft_wrap=True)
+    console.print("The data file holds the attacks in clear text: review it before you commit it.")
+
+
 def _keep_locally(assessment: RiskAssessment) -> None:
     """Record the run in the local store, where martian ui lists it."""
     try:
