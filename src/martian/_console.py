@@ -31,6 +31,6 @@ def _no_terminal() -> bool:
 def make_console(**options: Any) -> Console:
     """A Rich console with ``options``. Its width is the terminal's, or ``COLUMNS`` when that is
     set; with neither, :data:`NOT_A_TERMINAL_WIDTH` columns, not Rich's 80."""
-    if "width" not in options and not os.environ.get("COLUMNS", "").isdigit() and _no_terminal():
+    if "width" not in options and not os.environ.get("COLUMNS") and _no_terminal():
         options["width"] = NOT_A_TERMINAL_WIDTH
     return Console(**options)
