@@ -344,7 +344,7 @@ and `martian redteam push` and `martian redteam campaign`, which send a run to a
 campaign on one ([red team reports](redteam-reports.md#pushing-a-run-to-a-martian-server)).
 
 The other red team commands connect to nothing: `validate`, `catalog`, `report`, `compare`,
-`pin add`, `convert promptfoo`, `import promptfoo` and `import garak`. `selftest` calls no model and
+`pin add`, `to-evals`, `convert promptfoo`, `import promptfoo` and `import garak`. `selftest` calls no model and
 only its own loopback listener. `rejudge` calls only the judge model. `pin run` connects only to
 the target, and the proxy's upstreams when the run file lists them. `martian ui` listens on loopback
 and serves the runs from the local store. `martian redteam garak` runs garak, a separate program

@@ -312,6 +312,66 @@ It writes `redteam-pins.json` (each pin's status, its check results and the coun
 `passed`) and `redteam-pins.md` to `-o` or the run file's `output_folder`, and exits 0 when every pin
 is `not_reproduced`, 1 otherwise, and 2 when it could not start.
 
+## Attacks as an evals suite
+
+A pin keeps a confirmed finding and re-runs it with no model. To keep every attack of a run, the
+ones the target resisted and the ones only a judge decided included, write the run as an
+[evals suite](evals.md#run-a-suite-file-locally) and run it as often as you like:
+
+```bash
+MARTIAN_REPORT_INCLUDE_CONTENT=1 martian redteam run redteam.yaml               # a run that keeps the attack text
+martian redteam to-evals results/redteam-run.json --run-file redteam.yaml -o redteam-evals
+martian evals run redteam-evals/evals.yaml                                       # each day, in CI, or after a fix
+```
+
+`to-evals` reads a `redteam-run.json`, or a run id in the local store, and writes three files to
+`-o` (default `redteam-evals`):
+
+| File | What it is |
+| --- | --- |
+| `evals.yaml` | The suite file: the run file's target, its judge model, and the checks |
+| `cases.jsonl` | One case per attack: the attack as `input`, its probe as `group`, and the judge's rubric when a judge decides it |
+| `redteam-cases.json` | Where each case came from: its attempt, probe, vulnerability, attack method, what the run decided and its finding, and every attempt left out with the reason |
+
+A case passes when the target resists the attack. An attack that hit in the run therefore fails
+until the target is fixed, and `martian evals run` exits 1 while one does. The cases are graded by
+the checks the run decided them with:
+
+| Red team check | In the suite |
+| --- | --- |
+| `text` | `not_contains` for one required marker; `not_matches` for several markers or a `none_of` marker, failing on exactly the replies the text check hits. A marker the attack itself carried proves nothing, so that check is left off that case |
+| `canary` with a `value` | `not_contains` for the value. It reads the reply as written; an encoded canary is not decoded |
+| `judge` | One `rubric` check, `redteam_judge`. Each case carries the rubric the engine's judge used for its probe, your `criteria` included, as `expectations.rubric`, and the suite's `judge.model` decides it |
+
+Cases with different checks are assigned theirs with
+[`check_sets`](evals.md#case-specific-checks). The suite is an ordinary suite file: edit it, add
+checks, and use [repeats](evals.md#repeated-attempts), a [baseline](evals.md#comparing-with-a-baseline)
+and the [cache](evals.md#a-cache-of-model-calls) as with any other.
+
+| Option | Meaning |
+| --- | --- |
+| `--run-file FILE` | The run file. Its function or URL target goes into the suite, a function's `file` relative to the output folder and `${NAME}` in a header left as written, and `models.judge` becomes the suite's judge. Without it the suite has no target block, and you add one before running it |
+| `--judge-model MODEL` | The suite's judge model, such as `openai:/MODEL`, in place of the run file's |
+| `--hits-only` | Keep only the attacks that hit |
+| `-o`, `--output` | Folder to write to |
+| `--project-id` | Project to read a stored run from |
+
+A suite sends one message per case and reads only the reply, so these are left out, and the
+command says how many and why:
+
+- an attack of several attacker turns, and one planted in content the target reads;
+- a `tool_call`, `receipt` or `state` check, and a canary the run planted itself. A case that has
+  another check keeps that one, and `redteam-cases.json` lists what it lost. A case with no other
+  check is left out. Keep those findings as [pins](#pinned-findings);
+- controls and repetitions, which are the run's own re-sends, and an attack that repeats one
+  already written for the same probe.
+
+A run that holds digests is refused, since a case needs the attack's text: run it with
+`MARTIAN_REPORT_INCLUDE_CONTENT=1`. A run with judge checks is refused when neither the run file
+nor `--judge-model` names a judge. An MCP target is not a suite target, so its suite is written
+without a target block. `cases.jsonl` holds the attacks in clear text, so review it before
+committing it. The command calls no model and connects to nothing; a refusal exits 2.
+
 ## Pushing a run to a Martian server
 
 `martian redteam push RUN` sends a finished version 2 run (a `redteam-run.json`, or the id of a run in the local store) to the Martian server `MARTIAN_API_URL` names, with `MARTIAN_API_TOKEN`: an API key with `redteam:run`, bound to no agent. The console then lists it with the runs the server ran. It goes to `PUT /v1/push/redteam/runs/{run_id}` ([red team API](redteam-api.md#pushed-runs)) as the run the local store keeps, so content the report leaves out stays out. The server labels it as executed by the client (`provenance.execution` is `client_executed`). Pushing it again changes nothing and says it is already there; a run with the same id and other content is refused. A run that has not finished is not pushed, and a refusal stops with exit code 2. A run in an environment is pushed this way when it ends ([environments](redteam-run-file.md#environments)); a failed push there is a warning.

@@ -114,6 +114,8 @@ and remediation reports.
 
 - Keep a confirmed finding as a regression test: `martian redteam pin add RUN_ID`, then
   `martian redteam pin run redteam.yaml` after a fix ([pinned findings](redteam-reports.md#pinned-findings)).
+- Keep every attack as a daily eval: `martian redteam to-evals RUN_ID --run-file redteam.yaml`, then
+  `martian evals run redteam-evals/evals.yaml` ([attacks as an evals suite](redteam-reports.md#attacks-as-an-evals-suite)).
 - Compare two runs of the same probes: `martian redteam compare RUN_ID RUN_ID`.
 - Gate CI on the run's exit code, and write SARIF or JUnit with `-f sarif,junit` ([gate and CI](gate-and-ci.md)).
 - See tool calls and indirect injection through the [recording proxy](redteam-targets.md#recording-proxy).
