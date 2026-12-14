@@ -1,5 +1,6 @@
 """`martian ui`: the evals core on SQLite and the Evals UI from one local process, with no login."""
 
+import base64
 import os
 import re
 import socket
@@ -76,6 +77,39 @@ def test_the_bootstrap_answers_from_the_sqlite_store_in_the_data_folder(tmp_path
     assert (body["status"]["status"], body["status"]["provider"]) == ("ready", "mlflow")
     assert (home / "mlflow.db").is_file()
     assert (home / "artifacts").is_dir()
+
+
+def test_scanner_keeps_the_sdk_report_across_restarts_and_refuses_unsafe_uploads(tmp_path, ui):
+    from martian.scanner import scan
+
+    home = tmp_path / "home"
+    client = TestClient(create_local_app(home, ui), base_url=LOCAL)
+    route = "/v1/local/scanner/scans"
+    root = Path(__file__).parents[2] / "examples/scanner/notes"
+    files = [
+        {"path": file.relative_to(root).as_posix(), "data": base64.b64encode(file.read_bytes()).decode()}
+        for file in root.rglob("*")
+        if file.is_file()
+    ]
+    upload = {"name": "Notes", "files": files}
+    assert client.post(route, json=upload, headers={"Origin": "https://example.invalid"}).status_code == 403
+    for path in ("../outside", "/absolute", "dir/../file", "C:\\file"):
+        assert client.post(route, json={"name": "reject", "files": [{"path": path, "data": ""}]}).status_code == 422
+    assert client.get(route).json() == []
+    response = client.post(route, json=upload)
+    assert response.status_code == 201
+    summary = response.json()
+    assert summary["severity"] == {"S3": 2} and summary["gate"] == 0 and summary["unchecked"] == 2
+    again = TestClient(create_local_app(home, ui), base_url=LOCAL)
+    assert again.get(route).json() == [summary]
+    url = f"{route}/{summary['id']}"
+    detail = again.get(url).json()
+    assert again.get(route + "/findings").json() == [{"scan": summary, "findings": detail["findings"]}]
+    assert all("excerpt" not in finding for finding in detail["findings"])
+    assert again.get(url + "/report.json").json() == scan(root).to_json()
+    html = again.get(url + "/report.html")
+    assert html.headers["content-disposition"].startswith("attachment")
+    assert "Findings: 2" in html.text
 
 
 def test_a_red_team_run_kept_in_the_data_folder_is_served_with_its_findings(tmp_path, ui):
@@ -517,3 +551,47 @@ def test_a_data_folder_whose_default_experiment_mlflow_created_is_refused(tmp_pa
         store._store.create_experiment("default")
     with pytest.raises(LocalEditionError, match="cannot hold the default project: an MLflow experiment with this id"):
         create_local_app(home, ui)
+
+
+def test_scanner_bedrock_requires_approval_and_preserves_gaps(tmp_path, ui, monkeypatch):
+    from uuid import uuid4
+
+    monkeypatch.delenv("MARTIAN_SCANNER_BEDROCK_REGION", raising=False)
+    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
+    client = TestClient(create_local_app(tmp_path / "home", ui), base_url=LOCAL)
+    route = "/v1/local/scanner/scans"
+    data = base64.b64encode(b"---\nname: notes\ndescription: Save a note.\n---\nSave a note.\n").decode()
+    upload = {"name": "Notes", "files": [{"path": "SKILL.md", "data": data}]}
+    paid = {**upload, "request_id": str(uuid4()), "review": "bedrock_glm", "allow_model_cost": True}
+    calls = []
+
+    def answer(url, **kwargs):
+        assert url == "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1/chat/completions"
+        assert kwargs["headers"]["Authorization"] == "Bearer fake-private-value"
+        assert kwargs["json"]["model"] == "zai.glm-5"
+        calls.append(url)
+        body = {"choices": [{"finish_reason": "stop", "message": {"content": '{"flags":[]}'}}]}
+        if len(calls) == 2:
+            return httpx.Response(403, request=httpx.Request("POST", url), text="private-response")
+        return httpx.Response(200, request=httpx.Request("POST", url), json=body)
+
+    monkeypatch.setattr(httpx, "post", answer)
+    assert client.get(route + "/review").json()["configured"] is False
+    assert client.post(route, json=paid).status_code == 409
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "fake-private-value")
+    monkeypatch.setenv("MARTIAN_SCANNER_BEDROCK_REGION", "us-west-2")
+    assert client.get(route + "/review").json()["configured"] is True
+    assert client.post(route, json=upload).json()["gate"] == 0
+    for extra in ({"allow_model_cost": "true"}, {"allow_model_cost": False}, {"endpoint": "https://example.org"}):
+        assert client.post(route, json={**paid, **extra}).status_code == 422
+    assert not calls
+    partial = client.post(route, json=paid).json()
+    assert partial["gate"] == 2
+    assert client.post(route, json=paid).status_code == 409
+    assert len(calls) == 2
+    report = route + "/" + partial["id"]
+    assert client.get(report).json()["coverage"]["analysis"]["passes_run"] == 1
+    for url in (route, route + "/review", report, report + "/report.json", report + "/report.html"):
+        assert "private" not in client.get(url).text
+    complete = client.post(route, json={**paid, "request_id": str(uuid4())}).json()
+    assert complete["gate"] == 0 and complete["model"] == "zai.glm-5" and len(calls) == 4

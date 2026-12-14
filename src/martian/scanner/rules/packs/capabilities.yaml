@@ -1,0 +1,19 @@
+# Capabilities against the declared purpose (MartianSecurity/martian-notes#430). First-party; see
+# rules/register.json. The extracted capabilities themselves are inventory facts
+# (ScanResult.capabilities); this rule compares them with what the add-on says it is.
+pack: capabilities
+rules:
+  - id: CAP-READ-ONLY-EXCEEDED
+    kind: code
+    check: read_only_exceeded
+    category: excessive_actions
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [skill, sub_agent, command, plugin]
+    title: An add-on declared read-only can run commands or write files
+    message: >-
+      The add-on's description says it is read-only, but it pre-approves tools that run commands or
+      write files, or has commands the client runs for it.
+    fix: Remove the tools that run commands or write files from allowed-tools, or correct the description.

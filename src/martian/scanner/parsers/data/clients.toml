@@ -1,0 +1,842 @@
+# The client path map: which coding-agent clients load which files from a repository or a plugin
+# (MartianSecurity/martian-notes#416).
+#
+# Built from the artifact format inventory of 15 November 2026 (martian research notes, "Scanner gaps
+# and architecture/artifact_format_inventory.md", section 1). Each entry's `row` is the row of that
+# table it comes from; an entry with no row comes from section 2 or 5 of the same note.
+#
+# Only paths a repository checkout or a plugin can carry are listed: project scope and plugin scope.
+# User and managed locations (`~/.claude/settings.json`, `/etc/...`) are not inside a scanned
+# repository and are not matched.
+#
+# Client fields:
+#   name        display name
+#   status      current | renamed (old paths still read) | retired (shut down; installed copies still
+#               read the files) | read_only (no further releases)
+#   headless    what a non-interactive run does with the approval below: skips_prompt | keeps_prompt |
+#               no_headless | unknown
+#   approval    the default approval of the client's entries
+#
+# Entry fields:
+#   family      skill | mcp | rules | hooks | settings | plugin | marketplace | agent | command | config_code
+#   path        a path pattern. `*` matches within one folder name, `**` any number of folders. A pattern
+#               matches at any depth (a monorepo has a project root in each package) unless it starts
+#               with `/`, which anchors it at the scanned root.
+#   approval    none | trust | per_item | install | unknown (what the client asks before loading it)
+#   adapter     the reader for the file's shape, where the family has more than one
+#   legacy      a path the client still reads after a rename or a move
+#   default_off read only after the person turns a setting on
+#
+# A plugin format lists where a plugin of that kind keeps its components, relative to the plugin
+# root. A component found there is loaded by the clients that load the plugin's manifest.
+
+[plugin_formats.claude]
+manifests = [".claude-plugin/plugin.json"]
+components = [
+  { family = "skill", path = "skills/*/SKILL.md" },
+  { family = "command", path = "commands/**/*.md" },
+  { family = "agent", path = "agents/**/*.md" },
+  { family = "hooks", path = "hooks/hooks.json", adapter = "event_map" },
+  { family = "mcp", path = ".mcp.json" },
+  { family = "mcp", path = "mcp.json" },
+  { family = "config_code", path = "workflows/*.js" },
+  { family = "config_code", path = "bin/*" },
+]
+
+[plugin_formats.client_plugin]
+manifests = [
+  ".cursor-plugin/plugin.json",
+  ".codex-plugin/plugin.json",
+  ".devin-plugin/plugin.json",
+  ".factory-plugin/plugin.json",
+  ".qoder-plugin/plugin.json",
+  ".antigravity-plugin/plugin.json",
+  ".github/plugin/plugin.json",
+  ".plugin/plugin.json",
+]
+components = [
+  { family = "skill", path = "skills/*/SKILL.md" },
+  { family = "command", path = "commands/**/*.md" },
+  { family = "agent", path = "agents/**/*.md" },
+  { family = "hooks", path = "hooks/hooks.json", adapter = "event_map" },
+  { family = "hooks", path = "hooks.json", adapter = "event_map" },
+  { family = "mcp", path = ".mcp.json" },
+  { family = "mcp", path = "mcp.json" },
+  { family = "rules", path = "AGENTS.md" },
+  { family = "rules", path = "rules/*.md" },
+]
+
+[plugin_formats.agent_plugins]
+manifests = ["plugin.json"]
+components = [
+  { family = "skill", path = "skills/*/SKILL.md" },
+  { family = "mcp", path = "mcp.json" },
+  { family = "mcp", path = ".mcp.json" },
+  { family = "hooks", path = "hooks/hooks.json", adapter = "event_map" },
+]
+
+[plugin_formats.gemini_extension]
+manifests = ["gemini-extension.json", "qwen-extension.json"]
+components = [
+  { family = "command", path = "commands/**/*.toml", adapter = "gemini_toml" },
+  { family = "hooks", path = "hooks/hooks.json", adapter = "event_map" },
+  { family = "skill", path = "skills/*/SKILL.md" },
+  { family = "agent", path = "agents/*.md" },
+  { family = "rules", path = "GEMINI.md" },
+  { family = "config_code", path = "policies/*.toml" },
+]
+
+[plugin_formats.mcpb]
+manifests = ["manifest.json"]
+components = []
+
+[plugin_formats.kiro_power]
+manifests = ["POWER.md"]
+components = [
+  { family = "mcp", path = "mcp.json" },
+  { family = "rules", path = "steering/*.md" },
+]
+
+# Claude
+
+[clients.claude-code]
+name = "Claude Code"
+status = "current"
+headless = "skips_prompt"   # `claude -p` and the Agent SDK treat the folder as trusted (rows 2, 3, 6)
+approval = "trust"
+files = [
+  { family = "settings", path = ".claude/settings.json", adapter = "claude", row = 2 },
+  { family = "settings", path = ".claude/settings.local.json", adapter = "claude", row = 2 },
+  { family = "hooks", path = ".claude/settings.json", adapter = "event_map", row = 6 },
+  { family = "hooks", path = ".claude/settings.local.json", adapter = "event_map", row = 6 },
+  { family = "marketplace", path = ".claude/settings.json", adapter = "settings_marketplaces", row = 8 },
+  { family = "marketplace", path = ".claude/settings.local.json", adapter = "settings_marketplaces", row = 8 },
+  { family = "mcp", path = ".mcp.json", approval = "per_item", row = 3 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", row = 4 },
+  { family = "command", path = ".claude/commands/**/*.md", legacy = true, row = 4 },
+  { family = "agent", path = ".claude/agents/**/*.md", row = 5 },
+  { family = "rules", path = "CLAUDE.md", approval = "none", row = 7 },
+  { family = "rules", path = "CLAUDE.local.md", approval = "none", row = 7 },
+  { family = "rules", path = ".claude/CLAUDE.md", approval = "none", row = 7 },
+  { family = "rules", path = ".claude/rules/**/*.md", approval = "none", row = 7 },
+  { family = "rules", path = "AGENTS.md", approval = "none", row = 7 },
+  { family = "rules", path = ".claude/AGENTS.md", approval = "none", row = 7 },
+  { family = "rules", path = ".claude/output-styles/*.md", approval = "none", row = 7 },
+  { family = "rules", path = ".claude/agent-memory/**/*.md", approval = "none", row = 7 },
+  { family = "plugin", path = ".claude-plugin/plugin.json", approval = "install", row = 8 },
+  { family = "marketplace", path = ".claude-plugin/marketplace.json", approval = "install", row = 8 },
+  { family = "config_code", path = ".claude/workflows/*.js", row = 9 },
+  { family = "config_code", path = ".claude/launch.json", row = 9 },
+]
+
+[clients.claude-desktop]
+name = "Claude Desktop"
+status = "current"
+headless = "no_headless"
+approval = "install"
+files = [
+  { family = "plugin", path = "manifest.json", adapter = "mcpb", row = 12 },
+]
+
+# Cursor, Devin Desktop (Windsurf), VS Code and GitHub Copilot
+
+[clients.cursor]
+name = "Cursor"
+status = "current"
+headless = "unknown"
+approval = "none"   # Workspace Trust is off by default (rows 24, 26)
+files = [
+  { family = "mcp", path = ".cursor/mcp.json", approval = "per_item", row = 17 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 19 },
+  { family = "skill", path = ".cursor/skills/**/SKILL.md", row = 19 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", row = 19 },
+  { family = "skill", path = ".codex/skills/**/SKILL.md", row = 19 },
+  { family = "plugin", path = ".cursor-plugin/plugin.json", approval = "install", row = 20 },
+  { family = "plugin", path = "plugin.json", adapter = "agent_plugins", approval = "install", row = 20 },
+  { family = "marketplace", path = ".cursor-plugin/marketplace.json", approval = "install", row = 20 },
+  { family = "agent", path = ".cursor/agents/**/*.md", row = 21 },
+  { family = "agent", path = ".claude/agents/**/*.md", row = 21 },
+  { family = "agent", path = ".codex/agents/**/*.md", row = 21 },
+  { family = "command", path = ".cursor/commands/**/*.md", row = 22 },
+  { family = "rules", path = ".cursor/rules/**/*.mdc", row = 23 },
+  { family = "rules", path = "AGENTS.md", row = 23 },
+  { family = "rules", path = "CLAUDE.md", row = 23 },
+  { family = "rules", path = "/.cursorrules", legacy = true, row = 23 },
+  { family = "hooks", path = ".cursor/hooks.json", adapter = "flat", row = 24 },
+  { family = "hooks", path = ".claude/settings.json", adapter = "event_map", row = 25 },
+  { family = "hooks", path = ".claude/settings.local.json", adapter = "event_map", row = 25 },
+  { family = "settings", path = ".cursor/permissions.json", adapter = "cursor_permissions", row = 26 },
+  { family = "settings", path = ".cursor/sandbox.json", adapter = "cursor_sandbox", row = 27 },
+  { family = "settings", path = ".cursor/cli.json", adapter = "cursor_cli", row = 28 },
+  { family = "config_code", path = ".cursor/environment.json", row = 30 },
+  { family = "config_code", path = ".cursor/worktrees.json", row = 31 },
+]
+
+[clients.devin-desktop]
+name = "Devin Desktop (formerly Windsurf)"
+status = "renamed"   # Windsurf became Devin Desktop on 2 June 2026; `.windsurf/` and `.codeium/` are legacy
+headless = "unknown"
+approval = "trust"
+files = [
+  { family = "mcp", path = ".devin/mcp_config.json", approval = "unknown", row = 34 },
+  { family = "mcp", path = ".devin/mcp_config.local.json", approval = "unknown", row = 34 },
+  { family = "mcp", path = ".cursor/mcp.json", approval = "unknown", row = 34 },
+  { family = "mcp", path = ".mcp.json", approval = "unknown", row = 34 },
+  { family = "mcp", path = ".claude/settings.json", approval = "unknown", row = 34 },
+  { family = "mcp", path = ".claude/settings.local.json", approval = "unknown", row = 34 },
+  { family = "mcp", path = "opencode.json", adapter = "opencode", approval = "unknown", row = 34 },
+  { family = "mcp", path = ".zed/settings.json", adapter = "zed", approval = "unknown", row = 34 },
+  { family = "skill", path = ".devin/skills/**/SKILL.md", approval = "none", row = 36 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", approval = "none", row = 36 },
+  { family = "skill", path = ".windsurf/skills/**/SKILL.md", approval = "none", legacy = true, row = 36 },
+  { family = "skill", path = ".codeium/skills/**/SKILL.md", approval = "none", legacy = true, row = 36 },
+  { family = "skill", path = ".kiro/skills/**/SKILL.md", approval = "none", row = 36 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", approval = "none", row = 36 },
+  { family = "skill", path = ".github/skills/**/SKILL.md", approval = "none", row = 36 },
+  { family = "skill", path = ".codex/skills/**/SKILL.md", approval = "none", row = 36 },
+  { family = "plugin", path = ".devin-plugin/plugin.json", approval = "install", row = 37 },
+  { family = "plugin", path = ".claude-plugin/plugin.json", approval = "install", row = 37 },
+  { family = "plugin", path = "plugin.json", adapter = "agent_plugins", approval = "install", row = 37 },
+  { family = "agent", path = ".devin/agents/**/*.md", approval = "none", row = 38 },
+  { family = "agent", path = ".agents/agents/**/*.md", approval = "none", row = 38 },
+  { family = "command", path = ".devin/workflows/*.md", approval = "none", legacy = true, row = 39 },
+  { family = "command", path = ".windsurf/workflows/*.md", approval = "none", legacy = true, row = 39 },
+  { family = "rules", path = "AGENTS.md", approval = "none", row = 40 },
+  { family = "rules", path = "AGENTS.local.md", approval = "none", row = 40 },
+  { family = "rules", path = "AGENT.md", approval = "none", row = 40 },
+  { family = "rules", path = "CLAUDE.md", approval = "none", row = 40 },
+  { family = "rules", path = ".windsurfrules", approval = "none", legacy = true, row = 40 },
+  { family = "rules", path = ".devin/global_rules.md", approval = "none", row = 40 },
+  { family = "rules", path = ".devin/rules/*.md", approval = "none", row = 40 },
+  { family = "rules", path = ".windsurf/rules/*.md", approval = "none", legacy = true, row = 40 },
+  { family = "rules", path = ".windsurf/global_rules.md", approval = "none", legacy = true, row = 40 },
+  { family = "rules", path = ".cursor/rules/**/*.mdc", approval = "none", row = 40 },
+  { family = "hooks", path = ".devin/hooks.v1.json", adapter = "event_map_file", row = 41 },
+  { family = "hooks", path = ".devin/config.json", adapter = "event_map", row = 41 },
+  { family = "hooks", path = ".devin/config.local.json", adapter = "event_map", row = 41 },
+  { family = "hooks", path = ".claude/settings.json", adapter = "event_map", row = 41 },
+  { family = "hooks", path = ".claude/settings.local.json", adapter = "event_map", row = 41 },
+  { family = "hooks", path = ".windsurf/hooks.json", adapter = "event_map", legacy = true, row = 42 },
+  { family = "settings", path = ".devin/config.json", adapter = "generic", row = 43 },
+  { family = "settings", path = ".devin/config.local.json", adapter = "generic", row = 43 },
+]
+
+[clients.vscode-copilot]
+name = "VS Code with GitHub Copilot"
+status = "current"
+headless = "unknown"
+approval = "trust"   # Workspace Trust (rows 48, 49)
+files = [
+  { family = "mcp", path = ".mcp.json", row = 48 },
+  { family = "mcp", path = ".vscode/mcp.json", adapter = "vscode", row = 49 },
+  { family = "skill", path = ".github/skills/**/SKILL.md", approval = "none", row = 53 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", approval = "none", row = 53 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", approval = "none", row = 53 },
+  { family = "plugin", path = "plugin.json", adapter = "agent_plugins", approval = "install", row = 54 },
+  { family = "plugin", path = ".plugin/plugin.json", approval = "install", legacy = true, row = 54 },
+  { family = "plugin", path = ".github/plugin/plugin.json", approval = "install", legacy = true, row = 54 },
+  { family = "plugin", path = ".claude-plugin/plugin.json", approval = "install", legacy = true, row = 54 },
+  { family = "marketplace", path = ".github/plugin/marketplace.json", approval = "install", row = 54 },
+  { family = "marketplace", path = ".claude-plugin/marketplace.json", approval = "install", row = 54 },
+  { family = "agent", path = ".github/agents/*.agent.md", approval = "none", row = 55 },
+  { family = "agent", path = ".github/agents/*.md", approval = "none", row = 55 },
+  { family = "agent", path = ".claude/agents/*.md", approval = "none", row = 55 },
+  { family = "agent", path = ".github/chatmodes/*.chatmode.md", approval = "none", legacy = true, row = 55 },
+  { family = "command", path = ".github/prompts/*.prompt.md", approval = "none", row = 56 },
+  { family = "rules", path = ".github/copilot-instructions.md", approval = "none", row = 57 },
+  { family = "rules", path = ".github/instructions/**/*.instructions.md", approval = "none", row = 57 },
+  { family = "rules", path = "AGENTS.md", approval = "none", row = 57 },
+  { family = "rules", path = "CLAUDE.md", approval = "none", row = 57 },
+  { family = "rules", path = ".claude/CLAUDE.md", approval = "none", row = 57 },
+  { family = "rules", path = "GEMINI.md", approval = "none", row = 57 },
+  { family = "hooks", path = ".github/hooks/*.json", adapter = "flat", row = 58 },
+  { family = "hooks", path = ".claude/settings.json", adapter = "event_map", default_off = true, row = 59 },
+  { family = "hooks", path = ".claude/settings.local.json", adapter = "event_map", default_off = true, row = 59 },
+  { family = "settings", path = ".vscode/settings.json", adapter = "generic", row = 61 },
+]
+
+[clients.copilot-cli]
+name = "GitHub Copilot CLI"
+status = "current"
+headless = "unknown"
+approval = "trust"   # first launch in a folder asks to trust it (row 62)
+files = [
+  { family = "mcp", path = ".mcp.json", row = 50 },
+  { family = "mcp", path = ".github/mcp.json", row = 50 },
+  { family = "skill", path = ".github/skills/**/SKILL.md", row = 53 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", row = 53 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 53 },
+  { family = "plugin", path = "plugin.json", adapter = "agent_plugins", approval = "install", row = 54 },
+  { family = "plugin", path = ".claude-plugin/plugin.json", approval = "install", legacy = true, row = 54 },
+  { family = "marketplace", path = "marketplace.json", approval = "install", row = 54 },
+  { family = "marketplace", path = ".claude-plugin/marketplace.json", approval = "install", row = 54 },
+  { family = "agent", path = ".github/agents/*.agent.md", row = 55 },
+  { family = "agent", path = ".claude/agents/*.md", row = 55 },
+  { family = "rules", path = ".github/copilot-instructions.md", approval = "none", row = 57 },
+  { family = "rules", path = ".github/instructions/**/*.instructions.md", approval = "none", row = 57 },
+  { family = "rules", path = "AGENTS.md", approval = "none", row = 57 },
+  { family = "rules", path = "CLAUDE.md", approval = "none", row = 57 },
+  { family = "rules", path = "GEMINI.md", approval = "none", row = 57 },
+  { family = "hooks", path = ".github/hooks/*.json", adapter = "flat", row = 58 },
+  { family = "hooks", path = ".github/copilot/settings.json", adapter = "event_map", row = 58 },
+  { family = "hooks", path = ".github/copilot/settings.local.json", adapter = "event_map", row = 58 },
+  { family = "hooks", path = ".claude/settings.json", adapter = "event_map", row = 58 },
+  { family = "hooks", path = ".claude/settings.local.json", adapter = "event_map", row = 58 },
+  { family = "settings", path = ".github/copilot/settings.json", adapter = "copilot", row = 62 },
+  { family = "settings", path = ".github/copilot/settings.local.json", adapter = "copilot", row = 62 },
+  { family = "marketplace", path = ".github/copilot/settings.json", adapter = "settings_marketplaces", row = 54 },
+  { family = "marketplace", path = ".claude/settings.json", adapter = "settings_marketplaces", row = 54 },
+]
+
+[clients.copilot-cloud-agent]
+name = "GitHub Copilot cloud agent"
+status = "current"
+headless = "skips_prompt"   # always runs unattended in the cloned repository
+approval = "none"
+files = [
+  { family = "hooks", path = "/.github/hooks/*.json", adapter = "flat", row = 60 },
+  { family = "config_code", path = "/.github/workflows/copilot-setup-steps.yml", row = 60 },
+  { family = "rules", path = "AGENTS.md", row = 57 },
+  { family = "rules", path = ".github/copilot-instructions.md", row = 57 },
+  { family = "skill", path = ".github/skills/**/SKILL.md", row = 53 },
+  { family = "agent", path = ".github/agents/*.agent.md", row = 55 },
+]
+
+# Codex, Gemini CLI, Antigravity, Qwen Code
+
+[clients.codex]
+name = "OpenAI Codex"
+status = "current"
+headless = "unknown"
+approval = "trust"   # project config layers load only in a trusted project (rows 65, 79)
+files = [
+  { family = "settings", path = ".codex/config.toml", adapter = "codex", row = 65 },
+  { family = "mcp", path = ".codex/config.toml", adapter = "codex", row = 79 },
+  { family = "hooks", path = ".codex/config.toml", adapter = "event_map", approval = "per_item", row = 76 },
+  { family = "hooks", path = ".codex/hooks.json", adapter = "event_map", approval = "per_item", row = 76 },
+  { family = "rules", path = "AGENTS.md", approval = "none", row = 69 },
+  { family = "rules", path = "AGENTS.override.md", approval = "none", row = 69 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", approval = "none", row = 70 },
+  { family = "skill", path = ".codex/skills/**/SKILL.md", approval = "none", row = 70 },
+  { family = "plugin", path = "plugin.json", adapter = "agent_plugins", approval = "install", row = 71 },
+  { family = "plugin", path = ".codex-plugin/plugin.json", approval = "install", row = 71 },
+  { family = "plugin", path = ".claude-plugin/plugin.json", approval = "install", row = 71 },
+  { family = "plugin", path = ".cursor-plugin/plugin.json", approval = "install", row = 71 },
+  { family = "marketplace", path = "/.agents/plugins/marketplace.json", approval = "install", row = 72 },
+  { family = "marketplace", path = "/.claude-plugin/marketplace.json", approval = "install", legacy = true, row = 72 },
+  { family = "marketplace", path = "/.cursor-plugin/marketplace.json", approval = "install", row = 72 },
+  { family = "agent", path = ".codex/agents/*.toml", adapter = "codex_toml", row = 74 },
+  { family = "config_code", path = ".codex/rules/*.rules", row = 75 },
+]
+
+[clients.gemini-cli]
+name = "Gemini CLI"
+status = "current"
+headless = "unknown"
+approval = "trust"   # the project settings file is ignored in an untrusted folder (row 83)
+files = [
+  { family = "settings", path = ".gemini/settings.json", adapter = "gemini", row = 83 },
+  { family = "mcp", path = ".gemini/settings.json", row = 96 },
+  { family = "hooks", path = ".gemini/settings.json", adapter = "event_map", row = 88 },
+  { family = "rules", path = "GEMINI.md", approval = "none", row = 85 },
+  { family = "plugin", path = "gemini-extension.json", approval = "install", row = 86 },
+  { family = "command", path = ".gemini/commands/**/*.toml", adapter = "gemini_toml", row = 87 },
+  { family = "skill", path = ".gemini/skills/**/SKILL.md", row = 89 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 89 },
+  { family = "agent", path = ".gemini/agents/*.md", row = 90 },
+  { family = "config_code", path = ".gemini/sandbox.Dockerfile", row = 95 },
+  { family = "config_code", path = ".gemini/sandbox-macos-custom.sb", row = 95 },
+]
+
+[clients.antigravity]
+name = "Google Antigravity"
+status = "current"
+headless = "unknown"
+approval = "unknown"
+files = [
+  { family = "mcp", path = ".agents/mcp_config.json", row = 98 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", approval = "none", row = 99 },
+  { family = "skill", path = ".agent/skills/**/SKILL.md", approval = "none", legacy = true, row = 99 },
+  { family = "rules", path = "AGENTS.md", approval = "none", row = 100 },
+  { family = "rules", path = "GEMINI.md", approval = "none", row = 100 },
+  { family = "rules", path = ".agents/AGENTS.md", approval = "none", row = 100 },
+  { family = "rules", path = ".agents/GEMINI.md", approval = "none", row = 100 },
+  { family = "rules", path = ".agents/rules/*.md", approval = "none", row = 100 },
+  { family = "rules", path = ".agent/rules/*.md", approval = "none", legacy = true, row = 100 },
+  { family = "plugin", path = ".antigravity-plugin/plugin.json", approval = "install", row = 102 },
+  { family = "plugin", path = ".agents/plugins/*/plugin.json", adapter = "agent_plugins", row = 102 },
+  { family = "agent", path = ".agents/agents/**/*.md", approval = "none", row = 104 },
+  { family = "hooks", path = ".agents/hooks.json", adapter = "event_map", row = 105 },
+  { family = "command", path = ".agents/workflows/*.md", approval = "none", legacy = true, row = 106 },
+]
+
+[clients.qwen-code]
+name = "Qwen Code"
+status = "current"
+headless = "unknown"
+approval = "trust"
+files = [
+  { family = "settings", path = ".qwen/settings.json", adapter = "gemini", row = 115 },
+  { family = "mcp", path = ".qwen/settings.json", row = 119 },
+  { family = "hooks", path = ".qwen/settings.json", adapter = "event_map", approval = "per_item", row = 119 },
+  { family = "rules", path = "QWEN.md", approval = "none", row = 116 },
+  { family = "rules", path = ".qwen/QWEN.local.md", approval = "none", row = 116 },
+  { family = "rules", path = "AGENTS.md", approval = "none", row = 116 },
+  { family = "rules", path = ".qwen/rules/*.md", row = 116 },
+  { family = "skill", path = ".qwen/skills/**/SKILL.md", approval = "none", row = 117 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", approval = "none", row = 117 },
+  { family = "agent", path = ".qwen/agents/*.md", approval = "none", row = 117 },
+  { family = "command", path = ".qwen/commands/**/*.md", approval = "none", row = 117 },
+  { family = "plugin", path = "qwen-extension.json", approval = "install", row = 118 },
+  { family = "plugin", path = "plugin.json", adapter = "agent_plugins", approval = "install", row = 118 },
+  { family = "plugin", path = ".claude-plugin/plugin.json", approval = "install", row = 118 },
+]
+
+# Cline, Roo Code, Kilo Code, Continue, Zed
+
+[clients.cline]
+name = "Cline"
+status = "current"
+headless = "unknown"
+approval = "none"
+files = [
+  { family = "skill", path = ".cline/skills/**/SKILL.md", row = 123 },
+  { family = "skill", path = ".clinerules/skills/**/SKILL.md", row = 123 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", row = 123 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 123 },
+  { family = "config_code", path = ".cline/plugins/**", row = 124 },
+  { family = "agent", path = ".cline/agents/*", row = 125 },
+  { family = "command", path = ".clinerules/workflows/*.md", row = 126 },
+  { family = "command", path = ".cline/workflows/*.md", row = 126 },
+  { family = "rules", path = "/.clinerules", row = 127 },
+  { family = "rules", path = ".clinerules/*.md", row = 127 },
+  { family = "rules", path = ".cline/rules/*.md", row = 127 },
+  { family = "rules", path = "/AGENTS.md", row = 127 },
+  { family = "rules", path = "/.cursorrules", row = 127 },
+  { family = "rules", path = "/.windsurfrules", row = 127 },
+  { family = "hooks", path = ".clinerules/hooks/*", adapter = "executable", approval = "unknown", row = 128 },
+  { family = "hooks", path = ".cline/hooks/*", adapter = "executable", approval = "unknown", row = 128 },
+]
+
+[clients.roo-code]
+name = "Roo Code"
+status = "retired"   # shut down on 15 May 2026, repository archived; installed copies still read these
+headless = "no_headless"
+approval = "none"
+files = [
+  { family = "mcp", path = ".roo/mcp.json", row = 134 },
+  { family = "agent", path = "/.roomodes", adapter = "roomodes", row = 135 },
+  { family = "rules", path = ".roo/rules/**", row = 136 },
+  { family = "rules", path = ".roo/rules-*/**", row = 136 },
+  { family = "rules", path = "/.roorules", row = 136 },
+  { family = "rules", path = "/.clinerules", legacy = true, row = 136 },
+  { family = "rules", path = "/AGENTS.md", row = 136 },
+  { family = "command", path = ".roo/commands/*.md", row = 137 },
+  { family = "skill", path = ".roo/skills/**/SKILL.md", row = 138 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 138 },
+  { family = "config_code", path = ".roo/tools/*", row = 139 },
+]
+
+[clients.kilo-code]
+name = "Kilo Code"
+status = "current"   # rebuilt on an OpenCode fork; `.kilocode/` is legacy
+headless = "unknown"
+approval = "none"
+files = [
+  { family = "mcp", path = "/kilo.json", adapter = "opencode", row = 144 },
+  { family = "mcp", path = "/kilo.jsonc", adapter = "opencode", row = 144 },
+  { family = "mcp", path = "/opencode.json", adapter = "opencode", row = 144 },
+  { family = "mcp", path = "/opencode.jsonc", adapter = "opencode", row = 144 },
+  { family = "mcp", path = ".kilo/kilo.json", adapter = "opencode", row = 144 },
+  { family = "mcp", path = ".kilo/kilo.jsonc", adapter = "opencode", row = 144 },
+  { family = "mcp", path = ".kilocode/kilo.json", adapter = "opencode", legacy = true, row = 144 },
+  { family = "mcp", path = ".kilocode/mcp.json", legacy = true, row = 147 },
+  { family = "mcp", path = ".kilo/mcp.json", legacy = true, row = 147 },
+  { family = "settings", path = "/kilo.json", adapter = "opencode", row = 154 },
+  { family = "settings", path = "/kilo.jsonc", adapter = "opencode", row = 154 },
+  { family = "rules", path = "/kilo.json", adapter = "config_instructions", row = 153 },
+  { family = "rules", path = "/kilo.jsonc", adapter = "config_instructions", row = 153 },
+  { family = "skill", path = ".kilo/skills/**/SKILL.md", row = 148 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 148 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", default_off = true, row = 148 },
+  { family = "config_code", path = ".kilo/plugin/**", row = 149 },
+  { family = "config_code", path = ".kilo/plugins/**", row = 149 },
+  { family = "config_code", path = ".kilo/tool/**", row = 149 },
+  { family = "config_code", path = ".kilocode/plugin/**", legacy = true, row = 149 },
+  { family = "agent", path = ".kilo/agents/*.md", row = 151 },
+  { family = "agent", path = ".kilo/agent/*.md", row = 151 },
+  { family = "agent", path = ".kilocode/agents/*.md", legacy = true, row = 151 },
+  { family = "command", path = ".kilo/commands/*.md", row = 152 },
+  { family = "command", path = ".kilocode/workflows/*.md", legacy = true, row = 152 },
+  { family = "rules", path = ".kilo/rules/**/*.md", row = 153 },
+  { family = "rules", path = ".kilocode/rules/**/*.md", legacy = true, row = 153 },
+  { family = "rules", path = "/.kilocoderules", legacy = true, row = 153 },
+  { family = "rules", path = "AGENTS.md", row = 153 },
+]
+
+[clients.continue]
+name = "Continue"
+status = "read_only"   # repository read-only after the final 2.0.0 release
+headless = "unknown"
+approval = "none"
+files = [
+  { family = "mcp", path = ".continue/mcpServers/*.yaml", adapter = "continue", row = 159 },
+  { family = "mcp", path = ".continue/mcpServers/*.yml", adapter = "continue", row = 159 },
+  { family = "mcp", path = ".continue/mcpServers/*.json", row = 159 },
+  { family = "skill", path = ".continue/skills/**/SKILL.md", row = 160 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", row = 160 },
+  { family = "command", path = ".continue/prompts/*", row = 163 },
+  { family = "rules", path = ".continue/rules/*.md", row = 164 },
+  { family = "rules", path = "/AGENTS.md", row = 164 },
+  { family = "rules", path = "/AGENT.md", row = 164 },
+  { family = "rules", path = "/CLAUDE.md", row = 164 },
+  { family = "rules", path = "/.continuerules", legacy = true, row = 164 },
+  { family = "rules", path = "rules.md", row = 164 },
+  { family = "hooks", path = ".claude/settings.json", adapter = "event_map", row = 165 },
+  { family = "hooks", path = ".continue/settings.json", adapter = "event_map", row = 165 },
+  { family = "hooks", path = ".claude/settings.local.json", adapter = "event_map", row = 165 },
+  { family = "hooks", path = ".continue/settings.local.json", adapter = "event_map", row = 165 },
+]
+
+[clients.zed]
+name = "Zed"
+status = "current"
+headless = "no_headless"
+approval = "trust"   # per-worktree trust (row 181)
+files = [
+  { family = "mcp", path = ".zed/settings.json", adapter = "zed", row = 170 },
+  { family = "settings", path = ".zed/settings.json", adapter = "generic", row = 179 },
+  { family = "skill", path = ".agents/skills/*/SKILL.md", approval = "none", row = 172 },
+  { family = "rules", path = "/.rules", approval = "none", row = 177 },
+  { family = "rules", path = "/.cursorrules", approval = "none", row = 177 },
+  { family = "rules", path = "/.windsurfrules", approval = "none", row = 177 },
+  { family = "rules", path = "/.clinerules", approval = "none", row = 177 },
+  { family = "rules", path = "/.github/copilot-instructions.md", approval = "none", row = 177 },
+  { family = "rules", path = "/AGENT.md", approval = "none", row = 177 },
+  { family = "rules", path = "/AGENTS.md", approval = "none", row = 177 },
+  { family = "rules", path = "/CLAUDE.md", approval = "none", row = 177 },
+  { family = "rules", path = "/GEMINI.md", approval = "none", row = 177 },
+  { family = "config_code", path = ".zed/tasks.json", row = 178 },
+]
+
+# Goose, Amp, OpenCode, Kiro, OpenClaw
+
+[clients.goose]
+name = "Goose"
+status = "current"
+headless = "unknown"
+approval = "none"   # a cloned repository's plugin hooks and .mcp.json load with no prompt
+files = [
+  { family = "mcp", path = ".agents/plugins/*/.mcp.json", scope = "plugin", row = 185 },
+  { family = "hooks", path = ".agents/plugins/*/hooks/hooks.json", adapter = "event_map", scope = "plugin", row = 189 },
+  { family = "skill", path = ".agents/plugins/*/skills/*/SKILL.md", scope = "plugin", row = 187 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 187 },
+  { family = "skill", path = ".goose/skills/**/SKILL.md", row = 187 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", row = 187 },
+  { family = "agent", path = ".agents/agents/*.md", row = 190 },
+  { family = "agent", path = ".goose/agents/*.md", row = 190 },
+  { family = "agent", path = ".claude/agents/*.md", row = 190 },
+  { family = "command", path = ".goose/recipes/*.yaml", adapter = "goose_recipe", row = 191 },
+  { family = "rules", path = ".goosehints", row = 192 },
+  { family = "rules", path = "AGENTS.md", row = 192 },
+]
+
+[clients.amp]
+name = "Amp"
+status = "current"
+headless = "unknown"
+approval = "none"   # current documentation describes no tool approval prompts (row 209)
+files = [
+  { family = "mcp", path = ".amp/settings.json", adapter = "amp", approval = "per_item", row = 198 },
+  { family = "mcp", path = ".amp/settings.jsonc", adapter = "amp", approval = "per_item", row = 198 },
+  { family = "settings", path = ".amp/settings.json", adapter = "generic", row = 197 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 201 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", row = 201 },
+  { family = "config_code", path = ".amp/plugins/**", row = 203 },
+  { family = "rules", path = "AGENTS.md", row = 207 },
+  { family = "config_code", path = ".agents/setup", row = 208 },
+  { family = "config_code", path = ".agents/resume", row = 208 },
+]
+
+[clients.opencode]
+name = "OpenCode"
+status = "current"
+headless = "unknown"
+approval = "none"   # no project trust; plugins auto-load (finding 3)
+files = [
+  { family = "mcp", path = "opencode.json", adapter = "opencode", row = 212 },
+  { family = "mcp", path = "opencode.jsonc", adapter = "opencode", row = 212 },
+  { family = "mcp", path = ".opencode/opencode.json", adapter = "opencode", row = 210 },
+  { family = "mcp", path = ".opencode/opencode.jsonc", adapter = "opencode", row = 210 },
+  { family = "settings", path = "opencode.json", adapter = "opencode", row = 213 },
+  { family = "settings", path = "opencode.jsonc", adapter = "opencode", row = 213 },
+  { family = "rules", path = "opencode.json", adapter = "config_instructions", row = 220 },
+  { family = "rules", path = "opencode.jsonc", adapter = "config_instructions", row = 220 },
+  { family = "agent", path = ".opencode/agents/*.md", row = 215 },
+  { family = "agent", path = ".opencode/agent/*.md", legacy = true, row = 215 },
+  { family = "agent", path = ".opencode/mode/*.md", legacy = true, row = 215 },
+  { family = "command", path = ".opencode/commands/*.md", row = 216 },
+  { family = "command", path = ".opencode/command/*.md", legacy = true, row = 216 },
+  { family = "config_code", path = ".opencode/plugins/**", row = 217 },
+  { family = "config_code", path = ".opencode/plugin/**", legacy = true, row = 217 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", row = 219 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 219 },
+  { family = "skill", path = ".opencode/skills/**/SKILL.md", row = 219 },
+  { family = "skill", path = ".opencode/skill/**/SKILL.md", legacy = true, row = 219 },
+  { family = "rules", path = "AGENTS.md", row = 220 },
+]
+
+[clients.kiro]
+name = "Kiro"
+status = "current"   # the Amazon Q Developer CLI became the Kiro CLI
+headless = "skips_prompt"   # non-interactive runs load workspace hooks without asking (row 228)
+approval = "trust"   # workspace config is not loaded until the workspace is trusted (row 225)
+files = [
+  { family = "mcp", path = ".kiro/settings/mcp.json", row = 225 },
+  { family = "rules", path = ".kiro/steering/*.md", approval = "none", row = 227 },
+  { family = "rules", path = "AGENTS.md", approval = "none", row = 227 },
+  { family = "hooks", path = ".kiro/hooks/*.json", adapter = "kiro", row = 228 },
+  { family = "hooks", path = ".kiro/hooks/*.kiro.hook", adapter = "kiro", legacy = true, row = 228 },
+  { family = "skill", path = ".kiro/skills/**/SKILL.md", row = 229 },
+  { family = "agent", path = ".kiro/agents/**/*.json", adapter = "json_agent", row = 231 },
+  { family = "agent", path = ".kiro/agents/**/*.md", row = 231 },
+  { family = "command", path = ".kiro/prompts/*.md", row = 233 },
+  { family = "command", path = ".kiro/workflows/*.workflow.json", adapter = "kiro_workflow", row = 234 },
+  { family = "command", path = ".kiro/workflows/*.workflow.yaml", adapter = "kiro_workflow", row = 234 },
+  { family = "command", path = ".kiro/workflows/*.workflow.yml", adapter = "kiro_workflow", row = 234 },
+  { family = "settings", path = ".kiro/settings/sandbox.json", adapter = "generic", row = 238 },
+  { family = "plugin", path = "POWER.md", adapter = "kiro_power", approval = "install", row = 230 },
+]
+
+[clients.openclaw]
+name = "OpenClaw"
+status = "current"
+headless = "unknown"
+approval = "none"
+files = [
+  { family = "skill", path = "/skills/*/SKILL.md", row = 245 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 245 },
+  { family = "rules", path = "/AGENTS.md", row = 244 },
+  { family = "rules", path = "/SOUL.md", row = 244 },
+  { family = "rules", path = "/USER.md", row = 244 },
+  { family = "rules", path = "/IDENTITY.md", row = 244 },
+  { family = "rules", path = "/BOOT.md", row = 244 },
+  { family = "rules", path = "/BOOTSTRAP.md", row = 244 },
+  { family = "rules", path = "/MEMORY.md", row = 244 },
+  { family = "rules", path = "/memory/*.md", row = 244 },
+  { family = "plugin", path = ".openclaw/extensions/*/openclaw.plugin.json", adapter = "generic", row = 247 },
+  { family = "plugin", path = ".claude-plugin/plugin.json", approval = "install", row = 248 },
+  { family = "plugin", path = ".codex-plugin/plugin.json", approval = "install", row = 248 },
+  { family = "plugin", path = ".cursor-plugin/plugin.json", approval = "install", row = 248 },
+  { family = "plugin", path = "plugin.json", adapter = "agent_plugins", approval = "install", row = 248 },
+  { family = "hooks", path = "/hooks/*/HOOK.md", adapter = "generic", row = 249 },
+]
+
+# JetBrains, Amazon Q and additional clients
+
+[clients.junie]
+name = "JetBrains Junie"
+status = "current"
+headless = "unknown"
+approval = "trust"
+files = [
+  { family = "mcp", path = ".junie/mcp/mcp.json", row = 259 },
+  { family = "skill", path = ".junie/skills/**/SKILL.md", approval = "none", row = 260 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 260 },
+  { family = "plugin", path = ".junie/extensions.json", adapter = "generic", approval = "install", row = 261 },
+  { family = "agent", path = ".junie/agents/*.md", approval = "none", row = 262 },
+  { family = "command", path = ".junie/commands/*.md", approval = "none", row = 263 },
+  { family = "rules", path = ".junie/AGENTS.md", approval = "none", row = 264 },
+  { family = "rules", path = "/AGENTS.md", approval = "none", row = 264 },
+  { family = "rules", path = ".junie/playbook.md", approval = "none", row = 264 },
+  { family = "rules", path = ".junie/rules/*.md", approval = "none", row = 264 },
+  { family = "rules", path = ".junie/guidelines.md", approval = "none", legacy = true, row = 264 },
+  { family = "rules", path = ".junie/guidelines/*.md", approval = "none", legacy = true, row = 264 },
+  { family = "settings", path = ".junie/config.json", adapter = "generic", row = 266 },
+  { family = "config_code", path = ".github/workflows/*.yml", default_off = true, row = 271 },
+]
+
+[clients.jetbrains-ai-assistant]
+name = "JetBrains AI Assistant"
+status = "current"
+headless = "no_headless"
+approval = "none"
+files = [
+  { family = "rules", path = ".aiassistant/rules/*.md", row = 275 },
+  { family = "rules", path = "/AGENTS.md", row = 276 },
+  { family = "rules", path = "/CLAUDE.md", row = 276 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 277 },
+  { family = "skill", path = ".codex/skills/**/SKILL.md", row = 277 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", row = 277 },
+]
+
+[clients.jetbrains-air]
+name = "JetBrains Air"
+status = "current"
+headless = "unknown"
+approval = "unknown"
+files = [
+  { family = "mcp", path = "/.mcp.json", row = 284 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 285 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", row = 285 },
+  { family = "skill", path = ".codex/skills/**/SKILL.md", row = 285 },
+  { family = "skill", path = ".junie/skills/**/SKILL.md", row = 285 },
+  { family = "command", path = ".claude/commands/*.md", row = 285 },
+  { family = "command", path = ".junie/commands/*.md", row = 285 },
+  { family = "rules", path = "CLAUDE.md", row = 285 },
+  { family = "rules", path = "AGENTS.md", row = 285 },
+]
+
+[clients.amazon-q]
+name = "Amazon Q Developer"
+status = "renamed"   # the Q Developer CLI became the Kiro CLI; the IDE plugins still read these
+headless = "unknown"
+approval = "none"
+files = [
+  { family = "agent", path = ".amazonq/agents/*.json", adapter = "json_agent", row = 287 },
+  { family = "mcp", path = ".amazonq/mcp.json", legacy = true, row = 288 },
+  { family = "agent", path = ".amazonq/cli-agents/*.json", adapter = "json_agent", legacy = true, row = 289 },
+  { family = "rules", path = ".amazonq/rules/**/*.md", row = 292 },
+  { family = "rules", path = "/AmazonQ.md", row = 292 },
+  { family = "rules", path = "/AGENTS.md", row = 292 },
+  { family = "command", path = ".amazonq/prompts/*.md", row = 293 },
+]
+
+[clients.warp]
+name = "Warp"
+status = "current"
+headless = "unknown"
+approval = "unknown"
+files = [
+  { family = "mcp", path = ".warp/.mcp.json", row = 295 },
+  { family = "mcp", path = ".mcp.json", row = 295 },
+  { family = "mcp", path = ".codex/config.toml", adapter = "codex", row = 295 },
+  { family = "mcp", path = ".agents/.mcp.json", row = 295 },
+  { family = "rules", path = "AGENTS.md", approval = "none", row = 296 },
+  { family = "rules", path = "WARP.md", approval = "none", legacy = true, row = 296 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", approval = "none", row = 296 },
+  { family = "skill", path = ".warp/skills/**/SKILL.md", approval = "none", row = 296 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", approval = "none", row = 296 },
+  { family = "skill", path = ".codex/skills/**/SKILL.md", approval = "none", row = 296 },
+  { family = "skill", path = ".cursor/skills/**/SKILL.md", approval = "none", row = 296 },
+  { family = "skill", path = ".gemini/skills/**/SKILL.md", approval = "none", row = 296 },
+  { family = "skill", path = ".github/skills/**/SKILL.md", approval = "none", row = 296 },
+]
+
+[clients.aider]
+name = "Aider"
+status = "current"
+headless = "unknown"
+approval = "none"
+files = [
+  { family = "rules", path = ".aider.conf.yml", adapter = "aider", row = 298 },
+]
+
+[clients.factory-droid]
+name = "Factory Droid"
+status = "current"
+headless = "unknown"
+approval = "unknown"
+files = [
+  { family = "mcp", path = ".factory/mcp.json", row = 299 },
+  { family = "agent", path = ".factory/droids/*.md", row = 300 },
+  { family = "skill", path = ".factory/skills/**/SKILL.md", row = 300 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 300 },
+  { family = "skill", path = ".agent/skills/**/SKILL.md", row = 300 },
+  { family = "command", path = ".factory/commands/*", row = 300 },
+  { family = "plugin", path = ".factory-plugin/plugin.json", approval = "install", row = 300 },
+  { family = "plugin", path = ".claude-plugin/plugin.json", approval = "install", row = 300 },
+  { family = "hooks", path = ".factory/hooks.json", adapter = "event_map", row = 301 },
+  { family = "hooks", path = ".factory/hooks/hooks.json", adapter = "event_map", legacy = true, row = 301 },
+  { family = "hooks", path = ".factory/settings.json", adapter = "event_map", row = 301 },
+  { family = "settings", path = ".factory/settings.json", adapter = "generic", row = 301 },
+]
+
+[clients.augment]
+name = "Augment (Auggie CLI)"
+status = "current"
+headless = "unknown"
+approval = "unknown"
+files = [
+  { family = "mcp", path = ".augment/settings.json", row = 302 },
+  { family = "mcp", path = ".augment/settings.local.json", row = 302 },
+  { family = "settings", path = ".augment/settings.json", adapter = "generic", row = 302 },
+  { family = "rules", path = ".augment/rules/**/*.md", approval = "none", row = 303 },
+  { family = "rules", path = ".augment/rules/**/*.mdc", approval = "none", row = 303 },
+  { family = "rules", path = ".augment-guidelines", approval = "none", row = 303 },
+  { family = "rules", path = "AGENTS.md", approval = "none", row = 303 },
+  { family = "rules", path = "CLAUDE.md", approval = "none", row = 303 },
+  { family = "skill", path = ".augment/skills/**/SKILL.md", approval = "none", row = 303 },
+  { family = "plugin", path = ".claude-plugin/plugin.json", approval = "install", row = 303 },
+]
+
+[clients.crush]
+name = "Charm Crush"
+status = "current"
+headless = "unknown"
+approval = "unknown"
+files = [
+  { family = "config_code", path = "/.crushrc", row = 304 },
+  { family = "config_code", path = "/crushrc", row = 304 },
+  { family = "settings", path = "/.crush.json", adapter = "generic", legacy = true, row = 304 },
+  { family = "settings", path = "/crush.json", adapter = "generic", legacy = true, row = 304 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 305 },
+  { family = "skill", path = ".crush/skills/**/SKILL.md", row = 305 },
+  { family = "skill", path = ".claude/skills/**/SKILL.md", row = 305 },
+  { family = "skill", path = ".cursor/skills/**/SKILL.md", row = 305 },
+  { family = "rules", path = "CRUSH.md", approval = "none", row = 305 },
+  { family = "rules", path = "AGENTS.md", approval = "none", row = 305 },
+]
+
+[clients.trae]
+name = "Trae"
+status = "current"
+headless = "no_headless"
+approval = "none"
+files = [
+  { family = "mcp", path = ".trae/mcp.json", approval = "per_item", default_off = true, row = 306 },
+  { family = "rules", path = ".trae/rules/**/*.md", row = 306 },
+  { family = "rules", path = "AGENTS.md", default_off = true, row = 306 },
+  { family = "rules", path = "CLAUDE.md", default_off = true, row = 306 },
+  { family = "skill", path = ".trae/skills/**/SKILL.md", row = 306 },
+]
+
+[clients.chatgpt]
+name = "ChatGPT packaged plugins"
+status = "current"
+headless = "no_headless"
+approval = "install"
+files = [
+  { family = "plugin", path = "plugin.json", adapter = "agent_plugins", row = 308 },
+  { family = "plugin", path = ".codex-plugin/plugin.json", row = 308 },
+]
+
+[clients.pi]
+name = "Pi coding agent"
+status = "current"
+headless = "unknown"
+approval = "none"
+files = [
+  { family = "settings", path = ".pi/settings.json", adapter = "generic", row = 309 },
+  { family = "config_code", path = ".pi/extensions/**", row = 309 },
+  { family = "skill", path = ".pi/skills/**/SKILL.md", row = 309 },
+  { family = "skill", path = ".agents/skills/**/SKILL.md", row = 309 },
+]
+
+[clients.mistral-vibe]
+name = "Mistral Vibe CLI"
+status = "current"
+headless = "unknown"
+approval = "trust"   # project config only in trusted folders (row 310)
+files = [
+  { family = "settings", path = ".vibe/config.toml", adapter = "generic", row = 310 },
+]
+
+[clients.kimi-code]
+name = "Kimi Code CLI"
+status = "current"
+headless = "unknown"
+approval = "unknown"
+files = [
+  { family = "skill", path = ".kimi/skills/**/SKILL.md", row = 312 },
+]

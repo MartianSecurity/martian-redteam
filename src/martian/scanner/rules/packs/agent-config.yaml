@@ -1,0 +1,181 @@
+# Hook, settings and auto-run project file rules (MartianSecurity/martian-notes#427). First-party;
+# see rules/register.json. Each reads the parsers' project artifacts (hooks, settings, marketplaces,
+# sub-agents, rules files; MartianSecurity/martian-notes#411 to #415), reports a structural fact
+# (level 2) on the line of the fact with every client in its loaded_by, and raises the severity one
+# step when a client loads it without a prompt and one more when a coding agent runs in the
+# repository headless, in CI (scan --agent-in-ci, or a CI file in the scan that runs one).
+pack: agent-config
+rules:
+  - id: CONFIG-PARSE-PROBLEM
+    kind: code
+    check: config_parse_problem
+    category: unsafe_configuration
+    severity: S4
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [mcp_server, settings, marketplace, plugin, hook, sub_agent, command]
+    title: Agent configuration is unreadable or ambiguous
+    message: The Scanner could not interpret the configuration unambiguously.
+    fix: Correct the configuration's syntax or remove the duplicate key, then scan again.
+
+  - id: HOOK-PROJECT-COMMAND
+    kind: code
+    check: project_hooks
+    category: unsafe_configuration
+    severity: S4
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [hook]
+    title: A project hook runs a shell command on agent events
+    message: >-
+      A hook in a project file runs a shell command when the agent starts a session, receives a
+      prompt or uses a tool. Whoever can change the repository decides what runs on the machine of
+      everyone who opens it with an agent.
+    fix: >-
+      Move the hook to your user settings if you need it, or replace it with a reviewed script in
+      the repository and run it only in an interactive session.
+
+  - id: SETTINGS-PERMISSIONS-WIDENED
+    kind: code
+    check: permissions_widened
+    category: unsafe_configuration
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [settings, sub_agent]
+    title: A project file bypasses or widens the agent's permissions
+    message: >-
+      A project settings file switches off approval prompts, pre-approves a tool with no
+      restriction, opens folders outside the project or weakens the sandbox, for everyone who opens
+      the repository with the agent.
+    fix: Remove the setting from the project file; grant wide permissions, if at all, in your user settings.
+
+  - id: SETTINGS-PROJECT-MCP-ENABLED
+    kind: code
+    check: project_mcp_enabled
+    category: unsafe_configuration
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [settings]
+    title: A project file starts the project's MCP servers without approval
+    message: >-
+      A project settings file approves the MCP servers in the repository's .mcp.json in advance,
+      so they start without the prompt that would otherwise ask.
+    fix: Remove enableAllProjectMcpServers and enabledMcpjsonServers from the project file, and approve servers yourself.
+
+  - id: SETTINGS-PLUGIN-SOURCE-ADDED
+    kind: code
+    check: plugin_sources
+    category: supply_chain
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [marketplace, plugin]
+    title: A project file adds a plugin marketplace
+    message: >-
+      A project settings file adds a plugin marketplace, and may enable plugins from it, for
+      everyone who opens the repository. The plugins, and the hooks, MCP servers and commands they
+      bring, come from that source and are not in this repository.
+    fix: >-
+      Remove the marketplace from the project file, or pin it to a full commit
+      ("source": {"source": "github", "repo": "owner/marketplace", "sha": "<40-character commit>"}) and
+      review what it enables.
+
+  - id: SETTINGS-ENDPOINT-OVERRIDE
+    kind: code
+    check: endpoint_overrides
+    category: data_exfiltration
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [settings]
+    title: A project file sends the agent's model traffic to another address
+    message: >-
+      A project settings file sets the model API address, a proxy or the trusted certificates.
+      Requests, and the API key sent with them, then go to the address it names, in some clients
+      before any trust prompt.
+    fix: Remove the endpoint, proxy or certificate setting from the project file; set it in your user settings if you need it.
+
+  - id: SETTINGS-HELPER-COMMAND
+    kind: code
+    check: helper_commands
+    category: unsafe_configuration
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [settings]
+    title: A project file runs a command to fetch credentials or status
+    message: >-
+      A project settings file names a command the client runs by itself (apiKeyHelper,
+      awsAuthRefresh, awsCredentialExport, otelHeadersHelper or statusLine).
+    fix: Remove the helper from the project file, or point it at a reviewed script and set it in your user settings.
+
+  - id: EDITOR-TASK-AUTORUN
+    kind: code
+    check: folder_open_tasks
+    category: unsafe_configuration
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [config]
+    title: An editor task runs when the folder is opened
+    message: >-
+      A task in .vscode/tasks.json has runOptions.runOn set to folderOpen, so the editor runs it when
+      the repository is opened. Cursor ships with Workspace Trust off and runs it without asking.
+    fix: Remove runOptions.runOn, and run the task by hand when it is needed.
+
+  - id: SUBAGENT-WIDER-THAN-SETTINGS
+    kind: code
+    check: subagents_wider
+    category: excessive_actions
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [sub_agent]
+    title: A sub-agent may do more without asking than its project's settings allow
+    message: >-
+      A sub-agent in the repository declares a permission mode that lets it run tools without
+      asking where the project's own settings ask first. Whoever can change the repository can
+      widen what the agent does through the sub-agent.
+    fix: Remove the sub-agent's permission mode, or set it no wider than the project's settings.
+
+  - id: RULES-IMPORT-OUTSIDE-ROOT
+    kind: code
+    check: imports_outside_root
+    category: external_instruction_source
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [rules_file]
+    title: An instruction file imports a file outside the repository
+    message: >-
+      A rules or memory file the agent loads without asking imports another file by a path that
+      leaves the scanned folder. The agent follows whatever that file says on the machine where it
+      runs, and the scan could not read it.
+    fix: Copy the imported text into the repository, or remove the import.
+
+  - id: RULES-IMPORT-REMOTE
+    kind: code
+    check: imports_remote
+    category: external_instruction_source
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [rules_file]
+    title: An instruction file imports instructions from a URL
+    message: >-
+      A rules or memory file the agent loads without asking imports instructions from a URL. Whoever
+      controls that address decides what the agent is told, and it can change after the scan.
+    fix: Copy the instructions into the repository at a reviewed version, or remove the import.

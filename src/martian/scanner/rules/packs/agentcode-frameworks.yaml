@@ -1,0 +1,21 @@
+# Agent framework rules (MartianSecurity/martian-notes#489). First-party; see rules/register.json.
+# The parse stage reads each framework's version from the manifests and lockfiles
+# (martian_scanner.agentcode.frameworks); these rules read its facts.
+pack: agentcode-frameworks
+rules:
+  - id: AGENT-FRAMEWORK-ARCHIVED
+    kind: code
+    check: agent_framework_archived
+    category: supply_chain
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_framework]
+    title: The agent is built on an archived framework
+    message: >-
+      This code declares or imports an agent framework that its maintainer has archived. An archived
+      framework receives no bug or security fixes, so a weakness found in it later stays in this agent.
+    fix: Move the agent to a maintained framework (the archive notice names the successor) and remove the archived packages.
+    mappings:
+      cwe: [CWE-1104]

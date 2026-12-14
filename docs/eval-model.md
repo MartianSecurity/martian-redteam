@@ -232,7 +232,7 @@ writes, `.eval` and `.json`, against Inspect's own log schema (`EvalLog`, log fo
 and records each log as one run ([imported Inspect logs](evals-core.md#imported-inspect-logs)).
 `martian.evals.inspect_import` does the mapping without Inspect installed. An `.eval` log is a zip
 of `header.json` and one file per sample; Inspect compresses its entries with Zstandard, which the
-`zstandard` package in the `evals` extra reads, and older versions with Deflate.
+`zstandard` package in the SDK reads, and older versions with Deflate.
 
 | Inspect log | Model |
 | --- | --- |

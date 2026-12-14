@@ -1,6 +1,6 @@
 # Architecture
 
-`martian-sdk` contains `martian.evals`, `martian.redteam` and the combined CI
+`martian-sdk` contains `martian.evals`, `martian.redteam`, [`martian.scanner`](scanner.md) and the combined CI
 runner. One scoped API token is bound to one approved Backend origin. The SDK
 runs in the customer's process; Backend owns public admission/auth, canonical
 eval scores/history and exports; Agents owns hosted attack generation and judging. A version 2
@@ -9,6 +9,12 @@ red team run file that names `models` generates and judges locally with the cust
 ```mermaid
 flowchart LR
     Customer[Customer Python or CI] --> SDK[Martian SDK]
+    Dashboard[Local Scanner UI] -->|selected files| LocalAPI[SDK local API]
+    LocalAPI --> Scanner
+    Scanner -->|approved model review only| Bedrock[Amazon Bedrock GLM-5]
+    LocalAPI -->|save reports| History[Local SQLite history]
+    SDK -->|read only| Scanner[Local add-on scanner]
+    Scanner --> Report[Findings and coverage]
     SDK -->|local callback| Target[Customer agent and provider]
     SDK -->|Bearer token / typed evals and redteam APIs| Backend[Martian Backend]
     Backend -->|internal bounded operations| Agents[Agents simulator and evaluator]

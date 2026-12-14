@@ -1,0 +1,121 @@
+{
+  "$comment": "Hosting providers whose host names a customer chooses, and how each answers for a name nobody holds (MartianSecurity/martian-notes#438). Written by Martian. A provider is listed with a fingerprint only when its documentation names the answer, or when the answer was observed for a made-up name and the source says so. A name that matches its provider's fingerprint is free to claim on that provider; the scanner reports that and never creates the resource (decision A15). Providers without a fingerprint are checked for an address only. probe: 'http' asks GET https://<host>/ (or 'url' with {name}); 'dns' asks for the host's address, and NXDOMAIN means the name is free. free_when lists every condition that must hold.",
+  "providers": [
+    {
+      "id": "aws-s3",
+      "name": "Amazon S3",
+      "suffixes": [".s3.amazonaws.com"],
+      "schemes": ["s3"],
+      "probe": "http",
+      "url": "https://{name}.s3.amazonaws.com/",
+      "free_when": {"status": 404, "body_contains": "<Code>NoSuchBucket</Code>"},
+      "names": "Bucket names are global across all AWS accounts.",
+      "source": "https://docs.aws.amazon.com/AmazonS3/latest/API/ErrorResponses.html (NoSuchBucket: the specified bucket does not exist)"
+    },
+    {
+      "id": "gcs",
+      "name": "Google Cloud Storage",
+      "suffixes": [],
+      "schemes": ["gs"],
+      "probe": "http",
+      "url": "https://storage.googleapis.com/{name}/",
+      "free_when": {"status": 404, "body_contains": "NoSuchBucket"},
+      "names": "Bucket names are global across all Google Cloud projects.",
+      "source": "https://cloud.google.com/storage/docs/xml-api/reference-status (NoSuchBucket)"
+    },
+    {
+      "id": "azure-blob",
+      "name": "Azure Blob Storage",
+      "suffixes": [".blob.core.windows.net"],
+      "schemes": [],
+      "probe": "dns",
+      "free_when": {"dns": "NXDOMAIN"},
+      "names": "Storage account names are global; a deleted account's name has no DNS record.",
+      "source": "https://learn.microsoft.com/en-us/azure/security/fundamentals/subdomain-takeover"
+    },
+    {
+      "id": "azure-app-service",
+      "name": "Azure App Service",
+      "suffixes": [".azurewebsites.net"],
+      "schemes": [],
+      "probe": "dns",
+      "free_when": {"dns": "NXDOMAIN"},
+      "names": "App names are global; a deleted app's name has no DNS record.",
+      "source": "https://learn.microsoft.com/en-us/azure/security/fundamentals/subdomain-takeover"
+    },
+    {
+      "id": "heroku",
+      "name": "Heroku",
+      "suffixes": [".herokuapp.com"],
+      "schemes": [],
+      "probe": "http",
+      "free_when": {"status": 404, "body_contains": "error-pages/no-such-app.html"},
+      "names": "App names are global.",
+      "source": "Observed: Heroku's router answers a name with no app with 404 and its no-such-app error page"
+    },
+    {
+      "id": "vercel",
+      "name": "Vercel",
+      "suffixes": [".vercel.app"],
+      "schemes": [],
+      "probe": "http",
+      "free_when": {"status": 404, "header": ["x-vercel-error", "DEPLOYMENT_NOT_FOUND"]},
+      "names": "Project names on vercel.app are global.",
+      "source": "https://vercel.com/docs/errors/DEPLOYMENT_NOT_FOUND"
+    },
+    {
+      "id": "netlify",
+      "name": "Netlify",
+      "suffixes": [".netlify.app"],
+      "schemes": [],
+      "probe": "http",
+      "free_when": {"status": 404, "header": ["server", "Netlify"], "body_contains": "Not Found - Request ID"},
+      "names": "Site names on netlify.app are global.",
+      "source": "Observed: Netlify answers a site name nobody holds with 404 and its site-not-found text"
+    },
+    {
+      "id": "render",
+      "name": "Render",
+      "suffixes": [".onrender.com"],
+      "schemes": [],
+      "probe": "http",
+      "free_when": {"status": 404, "header": ["x-render-routing", "no-server"]},
+      "names": "Service names on onrender.com are global.",
+      "source": "Observed: Render answers a service name nobody holds with 404 and x-render-routing: no-server"
+    },
+    {
+      "id": "firebase-hosting",
+      "name": "Firebase Hosting",
+      "suffixes": [".web.app", ".firebaseapp.com"],
+      "schemes": [],
+      "probe": "http",
+      "free_when": {"status": 404, "body_contains": "<title>Site Not Found</title>"},
+      "names": "Site names are global.",
+      "source": "Observed: Firebase Hosting answers a site name nobody holds with 404 and its Site Not Found page"
+    },
+    {
+      "id": "github-pages",
+      "name": "GitHub Pages",
+      "suffixes": [".github.io"],
+      "schemes": [],
+      "probe": "http",
+      "free_when": {"status": 404, "body_contains": "There isn't a GitHub Pages site here.", "github_owner": "missing"},
+      "names": "The host name is the account name: only that account can publish there, so the host is free to claim only when the account does not exist.",
+      "source": "https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages"
+    },
+    {
+      "id": "fly",
+      "name": "Fly.io",
+      "suffixes": [".fly.dev"],
+      "schemes": [],
+      "probe": "dns",
+      "free_when": {"dns": "NXDOMAIN"},
+      "names": "App names are global.",
+      "source": "Observed: an app name nobody holds has no DNS record under fly.dev"
+    }
+  ],
+  "tunnels": {
+    "$comment": "Tunnel services that hand out short-lived host names. Whoever runs a tunnel under the name next serves it, so a reference to one is a credibility signal on its own; there is nothing stable to probe.",
+    "suffixes": [".ngrok.io", ".ngrok-free.app", ".trycloudflare.com"]
+  }
+}

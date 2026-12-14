@@ -1,0 +1,61 @@
+# Agent graph rules (MartianSecurity/martian-notes#494, #495). First-party; see rules/register.json.
+# The parse stage builds the agent graph with approval gates and closes it over delegation
+# (martian_scanner.agentcode.graph): an agent inherits the tools of every agent it can hand off to, and
+# a tool is gated only if every path to it passes an approval nothing can give automatically. These
+# rules read each agent's reachable tools. The tools are named by quoting their lines in the excerpt.
+pack: agentcode-graph
+rules:
+  - id: AGENT-DELEGATION-REACHES-UNGATED-ACTION
+    kind: code
+    check: agent_delegation_reaches_ungated_action
+    category: excessive_actions
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: An agent can reach a dangerous tool through delegation without approval
+    message: >-
+      This agent does not hold the tool itself, but it can hand off to an agent that does, and no
+      approval stands on the way. Whatever steers this agent can cause the tool to run.
+    fix: >-
+      Require approval on the tool, or remove the hand-off from agents that read untrusted content.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-TOOL-COMBINATION-EXFILTRATION
+    kind: code
+    check: agent_tool_combination_exfiltration
+    category: data_exfiltration
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: An agent reads untrusted content and private data and can send data out without approval
+    message: >-
+      This agent can read content someone outside controls, read private data, and send data out with
+      no approval, directly or through agents it hands off to. Instructions in the untrusted content
+      can make it send the private data out.
+    fix: >-
+      Require approval on the tool that sends data out, or split the tools between agents that do not
+      hand off to each other.
+    mappings:
+      cwe: [CWE-201]
+
+  - id: AGENT-TOOL-COMBINATION-UNTRUSTED-ACTION
+    kind: code
+    check: agent_tool_combination_untrusted_action
+    category: excessive_actions
+    severity: S2
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent]
+    title: An agent reads untrusted content and can act dangerously without approval
+    message: >-
+      This agent can read content someone outside controls and run a tool that runs commands, deletes
+      or moves money with no approval, directly or through agents it hands off to.
+    fix: Require approval on the acting tool, or keep it away from agents that read untrusted content.
+    mappings:
+      cwe: [CWE-862]

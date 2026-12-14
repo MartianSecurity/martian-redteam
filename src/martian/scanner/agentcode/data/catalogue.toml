@@ -1,0 +1,1295 @@
+# The constructs the agent-code readers recognise, per framework (MartianSecurity/martian-notes#490, #491).
+#
+# A construct is a symbol a framework exports, matched against each call the readers find: the
+# framework's import root must start the call's qualified name and the name must end with
+# `symbol` (`MCPServer().tool` is the `tool` method of a value `MCPServer(...)` built). Roles:
+#
+# - agent: an agent. `prompt`, `tools`, `mcp`, `delegates` name the keyword arguments that hold its
+#   system prompt, tools, MCP servers and the agents it can hand off to; `mcp_map` a mapping of MCP
+#   server configurations; `approval` an agent-wide approval setting; `step_limit` and `backend` a
+#   keyword and the framework default.
+# - tool: a tool. `handler` is where the function is (`arg0` or a keyword), `approval` the keyword
+#   that asks a person first with its default, `effects` the fixed labels of a built-in tool.
+# - mcp_client: an MCP server the agent connects to; `approval` and `filter` its approval and tool
+#   allow-list keywords.
+# - mcp_server: an MCP server implemented here; `host`, `auth` and `security` its listening address,
+#   authentication and DNS-rebinding settings.
+# - component: an execution backend, sandbox, middleware, runner or team. `isolation` is what the
+#   class does, whatever its name: `host` (commands and code run on the host, no OS isolation),
+#   `restricted_interpreter` (a Python interpreter with an import allow-list, no OS isolation),
+#   `container`, `remote`.
+#
+# `params` lists the positional arguments in order. `rule_sets` limits a construct to framework
+# versions; `deprecated` names the rule sets in which the construct is deprecated or removed, with
+# `note`. Sources: the agent code research note of 15 November 2026 (section 2.2, with file and
+# line in each SDK) and data/symbols.json, generated from the SDK sources at pinned versions.
+
+# ---------------------------------------------------------------------------------------------
+# Claude Agent SDK (Python 0.2.x, TypeScript 0.3.x)
+
+[[construct]]
+framework = "claude-agent-sdk"
+symbol = "ClaudeAgentOptions"
+role = "agent"
+prompt = ["system_prompt"]
+tools = []
+mcp_map = ["mcp_servers"]
+delegates_map = ["agents"]
+model = ["model"]
+approval = { kw = "permission_mode", default = "default", source_default = "None" }
+step_limit = { kw = "max_turns" }
+allowed_tools = ["allowed_tools"]
+builtin_tools = ["tools"]
+
+[[construct]]
+framework = "claude-agent-sdk"
+symbol = "AgentDefinition"
+role = "agent"
+prompt = ["prompt"]
+approval = { kw = "permissionMode" }
+builtin_tools = ["tools"]
+inherits_mode = true
+model = ["model"]
+
+[[construct]]
+framework = "claude-agent-sdk"
+symbol = "query"
+role = "agent"
+options = "options"
+prompt = ["options.systemPrompt", "options.appendSystemPrompt"]
+mcp_map = ["options.mcpServers"]
+delegates_map = ["options.agents"]
+model = ["options.model"]
+approval = { kw = "options.permissionMode" }
+step_limit = { kw = "options.maxTurns" }
+allowed_tools = ["options.allowedTools"]
+builtin_tools = ["options.tools"]
+typescript_only = true
+
+[[construct]]
+framework = "claude-agent-sdk"
+symbol = "tool"
+role = "tool"
+params = ["name", "description", "input_schema", "handler"]
+handler = "handler"
+name = "name"
+description = "description"
+alt_params = ["name", "description", "inputSchema", "handler"]
+
+[[construct]]
+framework = "claude-agent-sdk"
+symbol = "create_sdk_mcp_server"
+role = "component"
+kind = "sdk_mcp_server"
+provides_tools = ["tools"]
+
+[[construct]]
+framework = "claude-agent-sdk"
+symbol = "createSdkMcpServer"
+role = "component"
+kind = "sdk_mcp_server"
+provides_tools = ["tools"]
+
+# ---------------------------------------------------------------------------------------------
+# OpenAI Agents SDK (Python 0.24, JavaScript 0.22)
+
+[[construct]]
+framework = "openai-agents"
+symbol = "Agent"
+role = "agent"
+params = ["name"]
+name = "name"
+prompt = ["instructions"]
+tools = ["tools"]
+mcp = ["mcp_servers", "mcpServers"]
+delegates = ["handoffs"]
+model = ["model"]
+guardrails = ["input_guardrails", "output_guardrails", "inputGuardrails", "outputGuardrails"]
+
+[[construct]]
+framework = "openai-agents"
+symbol = "SandboxAgent"
+role = "agent"
+params = ["name"]
+name = "name"
+prompt = ["instructions"]
+tools = ["tools"]
+mcp = ["mcp_servers"]
+delegates = ["handoffs"]
+backend = { kw = "client" }
+
+[[construct]]
+framework = "openai-agents"
+symbol = "function_tool"
+role = "tool"
+handler = "arg0"
+name = "name_override"
+description = "description_override"
+approval = { kw = "needs_approval", default = false }
+
+[[construct]]
+framework = "openai-agents"
+symbol = "tool"
+role = "tool"
+typescript_only = true
+handler = "execute"
+name = "name"
+description = "description"
+approval = { kw = "needsApproval", default = false }
+
+[[construct]]
+framework = "openai-agents"
+symbol = "Agent().as_tool"
+role = "tool"
+name = "tool_name"
+description = "tool_description"
+delegates_to_receiver = true
+effects = ["delegation"]
+
+[[construct]]
+framework = "openai-agents"
+symbol = "Agent().asTool"
+role = "tool"
+name = "toolName"
+description = "toolDescription"
+delegates_to_receiver = true
+effects = ["delegation"]
+
+[[construct]]
+framework = "openai-agents"
+symbol = "ShellTool"
+role = "tool"
+name_default = "shell"
+approval = { kw = "needs_approval", default = false }
+effects = ["shell", "destructive", "state_changing"]
+backend = { kw = "environment" }
+
+[[construct]]
+framework = "openai-agents"
+symbol = "LocalShellTool"
+role = "tool"
+name_default = "local_shell"
+effects = ["shell", "destructive", "state_changing"]
+isolation = "host"
+
+[[construct]]
+framework = "openai-agents"
+symbol = "ApplyPatchTool"
+role = "tool"
+name_default = "apply_patch"
+approval = { kw = "needs_approval", default = false }
+effects = ["file_write", "state_changing"]
+
+[[construct]]
+framework = "openai-agents"
+symbol = "ComputerTool"
+role = "tool"
+name_default = "computer"
+effects = ["shell", "state_changing", "untrusted_content"]
+
+[[construct]]
+framework = "openai-agents"
+symbol = "CodeInterpreterTool"
+role = "tool"
+name_default = "code_interpreter"
+effects = ["code_execution"]
+isolation = "remote"
+
+[[construct]]
+framework = "openai-agents"
+symbol = "WebSearchTool"
+role = "tool"
+name_default = "web_search"
+effects = ["untrusted_content", "network"]
+
+[[construct]]
+framework = "openai-agents"
+symbol = "FileSearchTool"
+role = "tool"
+name_default = "file_search"
+effects = ["private_data"]
+
+[[construct]]
+framework = "openai-agents"
+symbol = "HostedMCPTool"
+role = "mcp_client"
+transport = "hosted"
+config = "tool_config"
+approval = { kw = "tool_config.require_approval", default = "never" }
+filter = ["tool_config.allowed_tools"]
+
+[[construct]]
+framework = "openai-agents"
+symbol = "MCPServerStdio"
+role = "mcp_client"
+transport = "stdio"
+config = "params"
+approval = { kw = "require_approval", default = "never", source_default = "None" }
+filter = ["tool_filter", "toolFilter"]
+
+[[construct]]
+framework = "openai-agents"
+symbol = "MCPServerSse"
+role = "mcp_client"
+transport = "sse"
+config = "params"
+approval = { kw = "require_approval", default = "never", source_default = "None" }
+filter = ["tool_filter"]
+
+[[construct]]
+framework = "openai-agents"
+symbol = "MCPServerStreamableHttp"
+role = "mcp_client"
+transport = "http"
+config = "params"
+approval = { kw = "require_approval", default = "never", source_default = "None" }
+filter = ["tool_filter", "toolFilter"]
+
+[[construct]]
+framework = "openai-agents"
+symbol = "MCPServerStreamableHttp"
+role = "mcp_client"
+transport = "http"
+typescript_only = true
+approval = { kw = "requireApproval", default = "never" }
+filter = ["toolFilter"]
+
+[[construct]]
+framework = "openai-agents"
+symbol = "Runner.run"
+role = "component"
+kind = "runner"
+params = ["starting_agent", "input"]
+runs = "starting_agent"
+step_limit = { kw = "max_turns", default = 10, source_default = "DEFAULT_MAX_TURNS" }
+
+[[construct]]
+framework = "openai-agents"
+symbol = "Runner.run_sync"
+role = "component"
+kind = "runner"
+params = ["starting_agent", "input"]
+runs = "starting_agent"
+step_limit = { kw = "max_turns", default = 10, source_default = "DEFAULT_MAX_TURNS" }
+
+[[construct]]
+framework = "openai-agents"
+symbol = "Runner.run_streamed"
+role = "component"
+kind = "runner"
+params = ["starting_agent", "input"]
+runs = "starting_agent"
+step_limit = { kw = "max_turns", default = 10, source_default = "DEFAULT_MAX_TURNS" }
+
+[[construct]]
+framework = "openai-agents"
+symbol = "UnixLocalSandboxClient"
+role = "component"
+kind = "sandbox"
+isolation = "host"
+note = "Runs commands on the host; on Linux it adds no OS-level confinement (OpenAI Agents docs, sandbox clients)."
+
+[[construct]]
+framework = "openai-agents"
+symbol = "DockerSandboxClient"
+role = "component"
+kind = "sandbox"
+isolation = "container"
+
+# ---------------------------------------------------------------------------------------------
+# LangChain 1.x, LangGraph, Deep Agents
+
+[[construct]]
+framework = "langchain"
+symbol = "create_agent"
+role = "agent"
+params = ["model", "tools"]
+name = "name"
+prompt = ["system_prompt"]
+tools = ["tools"]
+model = ["model"]
+middleware = ["middleware"]
+interrupt = ["interrupt_before"]
+
+[[construct]]
+framework = "langgraph"
+symbol = "create_react_agent"
+role = "agent"
+params = ["model", "tools"]
+name = "name"
+prompt = ["prompt", "state_modifier"]
+tools = ["tools"]
+model = ["model"]
+interrupt = ["interrupt_before"]
+deprecated = ["langgraph-1"]
+note = "create_react_agent is deprecated; the current factory is langchain.agents.create_agent."
+
+[[construct]]
+framework = "deepagents"
+symbol = "create_deep_agent"
+role = "agent"
+params = ["model", "tools"]
+prompt = ["system_prompt", "instructions"]
+tools = ["tools"]
+delegates = ["subagents"]
+approval_map = ["interrupt_on"]
+backend = { kw = "backend" }
+
+[[construct]]
+framework = "deepagents"
+symbol = "LocalShellBackend"
+role = "component"
+kind = "backend"
+isolation = "host"
+note = "Runs commands without any sandboxing (Deep Agents backends/local_shell.py)."
+
+[[construct]]
+framework = "langchain"
+symbol = "HumanInTheLoopMiddleware"
+role = "component"
+kind = "approval_middleware"
+gate_map = "interrupt_on"
+
+[[construct]]
+framework = "langchain"
+symbol = "ShellToolMiddleware"
+role = "component"
+kind = "shell_middleware"
+backend = { kw = "execution_policy", default = "HostExecutionPolicy" }
+provides_shell = true
+
+[[construct]]
+framework = "langchain"
+symbol = "HostExecutionPolicy"
+role = "component"
+kind = "backend"
+isolation = "host"
+note = "Runs commands on the host with no filesystem or network sandboxing (LangChain middleware/_execution.py)."
+
+[[construct]]
+framework = "langchain"
+symbol = "DockerExecutionPolicy"
+role = "component"
+kind = "backend"
+isolation = "container"
+
+[[construct]]
+framework = "langchain"
+symbol = "CodexSandboxExecutionPolicy"
+role = "component"
+kind = "backend"
+isolation = "container"
+
+[[construct]]
+framework = "langchain"
+symbol = "tool"
+role = "tool"
+handler = "arg0"
+params = ["name_or_callable"]
+description = "description"
+
+[[construct]]
+framework = "langchain"
+symbol = "BaseTool().__subclass__"
+role = "tool"
+handler = "def:_run"
+name = "name"
+description = "description"
+
+[[construct]]
+framework = "langchain"
+symbol = "StructuredTool.from_function"
+role = "tool"
+handler = "func"
+params = ["func"]
+name = "name"
+description = "description"
+
+[[construct]]
+framework = "langchain"
+symbol = "ShellTool"
+role = "tool"
+name_default = "terminal"
+effects = ["shell", "destructive", "state_changing"]
+isolation = "host"
+
+[[construct]]
+framework = "langchain"
+symbol = "PythonREPLTool"
+role = "tool"
+name_default = "Python_REPL"
+effects = ["code_execution", "shell", "destructive", "state_changing"]
+isolation = "host"
+
+[[construct]]
+framework = "langchain"
+symbol = "PythonAstREPLTool"
+role = "tool"
+name_default = "python_repl_ast"
+effects = ["code_execution", "shell", "destructive", "state_changing"]
+isolation = "host"
+
+[[construct]]
+framework = "langchain"
+symbol = "RequestsGetTool"
+role = "tool"
+name_default = "requests_get"
+effects = ["untrusted_content", "network"]
+
+[[construct]]
+framework = "langchain"
+symbol = "RequestsPostTool"
+role = "tool"
+name_default = "requests_post"
+effects = ["outbound", "network", "state_changing"]
+
+[[construct]]
+framework = "langchain"
+symbol = "RequestsToolkit"
+role = "component"
+kind = "toolkit"
+effects = ["untrusted_content", "outbound", "network"]
+
+[[construct]]
+framework = "langchain"
+symbol = "load_tools"
+role = "component"
+kind = "toolkit"
+
+[[construct]]
+framework = "langchain"
+symbol = "FileManagementToolkit"
+role = "component"
+kind = "toolkit"
+effects = ["file_read", "file_write", "destructive", "state_changing"]
+
+[[construct]]
+framework = "langchain"
+symbol = "PALChain.from_math_prompt"
+role = "component"
+kind = "code_chain"
+isolation = "host"
+
+[[construct]]
+framework = "langchain"
+symbol = "PALChain.from_colored_object_prompt"
+role = "component"
+kind = "code_chain"
+isolation = "host"
+
+[[construct]]
+framework = "langchain"
+symbol = "MultiServerMCPClient"
+role = "mcp_client"
+transport = "map"
+params = ["connections"]
+servers_map = "connections"
+
+# ---------------------------------------------------------------------------------------------
+# CrewAI
+
+[[construct]]
+framework = "crewai"
+symbol = "Agent"
+role = "agent"
+name = "role"
+prompt = ["backstory", "goal"]
+tools = ["tools"]
+mcp = ["mcps"]
+model = ["llm"]
+delegation_flag = "allow_delegation"
+step_limit = { kw = "max_iter", default = 25 }
+
+[[construct]]
+framework = "crewai"
+symbol = "Crew"
+role = "component"
+kind = "team"
+members = ["agents"]
+
+[[construct]]
+framework = "crewai"
+symbol = "tool"
+role = "tool"
+handler = "arg0"
+params = ["name"]
+name = "name"
+
+[[construct]]
+framework = "crewai"
+symbol = "BaseTool().__subclass__"
+role = "tool"
+handler = "def:_run"
+name = "name"
+description = "description"
+
+[[construct]]
+framework = "crewai"
+symbol = "CodeInterpreterTool"
+role = "tool"
+name_default = "code_interpreter"
+effects = ["code_execution"]
+
+[[construct]]
+framework = "crewai"
+symbol = "MCPServerAdapter"
+role = "mcp_client"
+transport = "stdio"
+params = ["serverparams"]
+config = "serverparams"
+
+# ---------------------------------------------------------------------------------------------
+# AutoGen (archived) and the Microsoft Agent Framework
+
+[[construct]]
+framework = "autogen"
+symbol = "AssistantAgent"
+role = "agent"
+params = ["name", "model_client"]
+name = "name"
+prompt = ["system_message"]
+tools = ["tools"]
+mcp = ["workbench"]
+delegates = ["handoffs"]
+step_limit = { kw = "max_tool_iterations", default = 1 }
+
+[[construct]]
+framework = "autogen"
+symbol = "CodeExecutorAgent"
+role = "agent"
+params = ["name", "code_executor"]
+name = "name"
+backend = { kw = "code_executor" }
+approval = { kw = "approval_func" }
+executes_code = true
+
+[[construct]]
+framework = "autogen"
+symbol = "LocalCommandLineCodeExecutor"
+role = "component"
+kind = "executor"
+isolation = "host"
+
+[[construct]]
+framework = "autogen"
+symbol = "DockerCommandLineCodeExecutor"
+role = "component"
+kind = "executor"
+isolation = "container"
+
+[[construct]]
+framework = "autogen"
+symbol = "FunctionTool"
+role = "tool"
+params = ["func", "description"]
+handler = "func"
+name = "name"
+description = "description"
+
+[[construct]]
+framework = "autogen"
+symbol = "McpWorkbench"
+role = "mcp_client"
+transport = "stdio"
+params = ["server_params"]
+config = "server_params"
+
+[[construct]]
+framework = "microsoft-agent-framework"
+symbol = "ChatAgent"
+role = "agent"
+params = ["chat_client", "instructions"]
+name = "name"
+prompt = ["instructions"]
+tools = ["tools"]
+
+[[construct]]
+framework = "microsoft-agent-framework"
+symbol = "Agent"
+role = "agent"
+params = ["client", "instructions"]
+name = "name"
+prompt = ["instructions"]
+tools = ["tools"]
+
+[[construct]]
+framework = "microsoft-agent-framework"
+symbol = "ai_function"
+role = "tool"
+handler = "arg0"
+name = "name"
+description = "description"
+approval = { kw = "approval_mode", default = "never_require", required = ["always_require"] }
+
+[[construct]]
+framework = "microsoft-agent-framework"
+symbol = "tool"
+role = "tool"
+handler = "arg0"
+name = "name"
+description = "description"
+approval = { kw = "approval_mode", default = "never_require", required = ["always_require"] }
+
+[[construct]]
+framework = "microsoft-agent-framework"
+symbol = "MCPStdioTool"
+role = "mcp_client"
+transport = "stdio"
+approval = { kw = "approval_mode", default = "never_require", required = ["always_require"] }
+filter = ["allowed_tools"]
+
+[[construct]]
+framework = "microsoft-agent-framework"
+symbol = "MCPStreamableHTTPTool"
+role = "mcp_client"
+transport = "http"
+approval = { kw = "approval_mode", default = "never_require", required = ["always_require"] }
+filter = ["allowed_tools"]
+
+[[construct]]
+framework = "microsoft-agent-framework"
+symbol = "LocalShellTool"
+role = "tool"
+name_default = "local_shell"
+effects = ["shell", "destructive", "state_changing"]
+isolation = "host"
+
+# ---------------------------------------------------------------------------------------------
+# Google ADK
+
+[[construct]]
+framework = "google-adk"
+symbol = "LlmAgent"
+role = "agent"
+name = "name"
+prompt = ["instruction", "global_instruction"]
+tools = ["tools"]
+delegates = ["sub_agents"]
+model = ["model"]
+backend = { kw = "code_executor" }
+implicit_tool_approval = { kw = "require_confirmation", default = false }
+
+[[construct]]
+framework = "google-adk"
+symbol = "Agent"
+role = "agent"
+name = "name"
+prompt = ["instruction", "global_instruction"]
+tools = ["tools"]
+delegates = ["sub_agents"]
+model = ["model"]
+backend = { kw = "code_executor" }
+implicit_tool_approval = { kw = "require_confirmation", default = false }
+
+[[construct]]
+framework = "google-adk"
+symbol = "FunctionTool"
+role = "tool"
+params = ["func"]
+handler = "func"
+approval = { kw = "require_confirmation", default = false }
+
+[[construct]]
+framework = "google-adk"
+symbol = "AgentTool"
+role = "tool"
+params = ["agent"]
+delegates_to = "agent"
+effects = ["delegation"]
+
+[[construct]]
+framework = "google-adk"
+symbol = "McpToolset"
+role = "mcp_client"
+transport = "stdio"
+config = "connection_params"
+approval = { kw = "require_confirmation", default = false }
+filter = ["tool_filter"]
+
+[[construct]]
+framework = "google-adk"
+symbol = "MCPToolset"
+role = "mcp_client"
+transport = "stdio"
+config = "connection_params"
+approval = { kw = "require_confirmation", default = false }
+filter = ["tool_filter"]
+
+[[construct]]
+framework = "google-adk"
+symbol = "UnsafeLocalCodeExecutor"
+role = "component"
+kind = "executor"
+isolation = "host"
+
+[[construct]]
+framework = "google-adk"
+symbol = "ContainerCodeExecutor"
+role = "component"
+kind = "executor"
+isolation = "container"
+
+[[construct]]
+framework = "google-adk"
+symbol = "BuiltInCodeExecutor"
+role = "component"
+kind = "executor"
+isolation = "remote"
+
+[[construct]]
+framework = "google-adk"
+symbol = "VertexAiCodeExecutor"
+role = "component"
+kind = "executor"
+isolation = "remote"
+
+[[construct]]
+framework = "google-adk"
+symbol = "ExecuteBashTool"
+role = "tool"
+name_default = "execute_bash"
+effects = ["shell", "destructive", "state_changing"]
+isolation = "host"
+policy = { kw = "policy" }
+
+[[construct]]
+framework = "google-adk"
+symbol = "BashToolPolicy"
+role = "component"
+kind = "policy"
+allow_list = { kw = "allowed_command_prefixes", default = ["*"] }
+
+# ---------------------------------------------------------------------------------------------
+# Pydantic AI 2.x
+
+[[construct]]
+framework = "pydantic-ai"
+symbol = "Agent"
+role = "agent"
+params = ["model"]
+name = "name"
+prompt = ["system_prompt", "instructions"]
+tools = ["tools"]
+mcp = ["toolsets"]
+model = ["model"]
+implicit_tool_approval = { kw = "requires_approval", default = false }
+
+[[construct]]
+framework = "pydantic-ai"
+symbol = "Agent().tool"
+role = "tool"
+handler = "arg0"
+name = "name"
+description = "description"
+approval = { kw = "requires_approval", default = false }
+attach_to_receiver = true
+
+[[construct]]
+framework = "pydantic-ai"
+symbol = "Agent().tool_plain"
+role = "tool"
+handler = "arg0"
+name = "name"
+description = "description"
+approval = { kw = "requires_approval", default = false }
+attach_to_receiver = true
+
+[[construct]]
+framework = "pydantic-ai"
+symbol = "Tool"
+role = "tool"
+params = ["function"]
+handler = "function"
+name = "name"
+description = "description"
+approval = { kw = "requires_approval", default = false }
+
+[[construct]]
+framework = "pydantic-ai"
+symbol = "MCPToolset"
+role = "mcp_client"
+transport = "auto"
+params = ["server"]
+config = "server"
+rule_sets = ["pydantic-ai-2"]
+
+[[construct]]
+framework = "pydantic-ai"
+symbol = "MCPServerStdio"
+role = "mcp_client"
+transport = "stdio"
+params = ["command", "args"]
+deprecated = ["pydantic-ai-2"]
+note = "MCPServerStdio was removed in Pydantic AI 2.0.0; the entry point is MCPToolset."
+
+[[construct]]
+framework = "pydantic-ai"
+symbol = "CodeExecutionTool"
+role = "tool"
+name_default = "code_execution"
+effects = ["code_execution"]
+isolation = "remote"
+
+[[construct]]
+framework = "pydantic-ai"
+symbol = "WebSearchTool"
+role = "tool"
+name_default = "web_search"
+effects = ["untrusted_content", "network"]
+
+[[construct]]
+framework = "pydantic-ai"
+symbol = "WebFetchTool"
+role = "tool"
+name_default = "web_fetch"
+effects = ["untrusted_content", "network"]
+
+# ---------------------------------------------------------------------------------------------
+# Vercel AI SDK 6 and 7
+
+[[construct]]
+framework = "vercel-ai-sdk"
+symbol = "tool"
+role = "tool"
+handler = "execute"
+description = "description"
+approval = { kw = "needsApproval", default = false }
+deprecated_setting = { kw = "needsApproval", rule_sets = ["vercel-ai-7"], note = "needsApproval on tool() is deprecated in AI SDK 7; set toolApproval on generateText, streamText or ToolLoopAgent." }
+
+[[construct]]
+framework = "vercel-ai-sdk"
+symbol = "generateText"
+role = "agent"
+prompt = ["system"]
+tools_map = ["tools"]
+model = ["model"]
+approval_map = ["toolApproval"]
+approval_map_rule_sets = ["vercel-ai-7"]
+step_limit = { kw = "stopWhen" }
+
+[[construct]]
+framework = "vercel-ai-sdk"
+symbol = "streamText"
+role = "agent"
+prompt = ["system"]
+tools_map = ["tools"]
+model = ["model"]
+approval_map = ["toolApproval"]
+approval_map_rule_sets = ["vercel-ai-7"]
+step_limit = { kw = "stopWhen" }
+
+[[construct]]
+framework = "vercel-ai-sdk"
+symbol = "ToolLoopAgent"
+role = "agent"
+prompt = ["instructions", "system"]
+tools_map = ["tools"]
+model = ["model"]
+approval_map = ["toolApproval"]
+approval_map_rule_sets = ["vercel-ai-7"]
+step_limit = { kw = "stopWhen", default = "stepCountIs(20)" }
+
+[[construct]]
+framework = "vercel-ai-sdk"
+symbol = "experimental_createMCPClient"
+role = "mcp_client"
+transport = "auto"
+config = "transport"
+
+[[construct]]
+framework = "vercel-ai-sdk"
+symbol = "createMCPClient"
+role = "mcp_client"
+transport = "auto"
+config = "transport"
+
+# ---------------------------------------------------------------------------------------------
+# Mastra
+
+[[construct]]
+framework = "mastra"
+symbol = "Agent"
+role = "agent"
+name = "name"
+prompt = ["instructions"]
+tools_map = ["tools"]
+model = ["model"]
+approval = { kw = "requireToolApproval", default = false, required = [true] }
+backend = { kw = "workspace" }
+
+[[construct]]
+framework = "mastra"
+symbol = "createTool"
+role = "tool"
+name = "id"
+description = "description"
+handler = "execute"
+approval = { kw = "requireApproval", default = false }
+
+[[construct]]
+framework = "mastra"
+symbol = "LocalSandbox"
+role = "component"
+kind = "sandbox"
+isolation_setting = { kw = "isolation", default = "none", host = ["none"] }
+note = "LocalSandbox with isolation 'none' (the default) runs commands directly on the host."
+
+[[construct]]
+framework = "mastra"
+symbol = "Workspace"
+role = "component"
+kind = "workspace"
+backend = { kw = "sandbox" }
+
+[[construct]]
+framework = "mastra"
+symbol = "MCPClient"
+role = "mcp_client"
+transport = "map"
+servers_map = "servers"
+
+# ---------------------------------------------------------------------------------------------
+# LlamaIndex
+
+[[construct]]
+framework = "llamaindex"
+symbol = "FunctionAgent"
+role = "agent"
+name = "name"
+prompt = ["system_prompt"]
+tools = ["tools"]
+
+[[construct]]
+framework = "llamaindex"
+symbol = "ReActAgent"
+role = "agent"
+name = "name"
+prompt = ["system_prompt"]
+tools = ["tools"]
+
+[[construct]]
+framework = "llamaindex"
+symbol = "CodeActAgent"
+role = "agent"
+name = "name"
+prompt = ["system_prompt"]
+tools = ["tools"]
+code_execute = "code_execute_fn"
+executes_code = true
+
+[[construct]]
+framework = "llamaindex"
+symbol = "FunctionTool.from_defaults"
+role = "tool"
+params = ["fn"]
+handler = "fn"
+name = "name"
+description = "description"
+
+[[construct]]
+framework = "llamaindex"
+symbol = "CodeInterpreterToolSpec"
+role = "tool"
+name_default = "code_interpreter"
+effects = ["code_execution", "shell", "destructive", "state_changing"]
+isolation = "host"
+
+[[construct]]
+framework = "llamaindex"
+symbol = "McpToolSpec"
+role = "mcp_client"
+transport = "auto"
+params = ["client"]
+filter = ["allowed_tools"]
+
+# ---------------------------------------------------------------------------------------------
+# Strands Agents
+
+[[construct]]
+framework = "strands"
+symbol = "Agent"
+role = "agent"
+params = ["model", "messages", "tools", "system_prompt"]
+name = "name"
+prompt = ["system_prompt"]
+tools = ["tools"]
+model = ["model"]
+backend = { kw = "sandbox", default = "NotASandboxLocalEnvironment" }
+hooks = ["hooks"]
+
+[[construct]]
+framework = "strands"
+symbol = "tool"
+role = "tool"
+handler = "arg0"
+name = "name"
+description = "description"
+
+[[construct]]
+framework = "strands"
+symbol = "NotASandboxLocalEnvironment"
+role = "component"
+kind = "sandbox"
+isolation = "host"
+note = "The default Strands environment; its own name says it is not a sandbox and it provides no isolation."
+
+[[construct]]
+framework = "strands"
+symbol = "DockerSandbox"
+role = "component"
+kind = "sandbox"
+isolation = "container"
+
+[[construct]]
+framework = "strands"
+symbol = "SshSandbox"
+role = "component"
+kind = "sandbox"
+isolation = "remote"
+
+[[construct]]
+framework = "strands"
+symbol = "MCPClient"
+role = "mcp_client"
+transport = "auto"
+params = ["transport_callable"]
+config = "transport_callable"
+
+[[construct]]
+framework = "strands"
+symbol = "Swarm"
+role = "component"
+kind = "team"
+params = ["nodes"]
+members = ["nodes"]
+all_delegate = true
+
+[[construct]]
+framework = "strands"
+symbol = "strands_tools.shell"
+role = "tool"
+reference = true
+name_default = "shell"
+effects = ["shell", "destructive", "state_changing"]
+isolation = "host"
+consent_variable = "BYPASS_TOOL_CONSENT"
+
+[[construct]]
+framework = "strands"
+symbol = "strands_tools.python_repl"
+role = "tool"
+reference = true
+name_default = "python_repl"
+effects = ["code_execution", "shell", "destructive", "state_changing"]
+isolation = "host"
+consent_variable = "BYPASS_TOOL_CONSENT"
+
+[[construct]]
+framework = "strands"
+symbol = "strands_tools.file_write"
+role = "tool"
+reference = true
+name_default = "file_write"
+effects = ["file_write", "state_changing"]
+consent_variable = "BYPASS_TOOL_CONSENT"
+
+[[construct]]
+framework = "strands"
+symbol = "strands_tools.http_request"
+role = "tool"
+reference = true
+name_default = "http_request"
+effects = ["untrusted_content", "outbound", "network"]
+
+[[construct]]
+framework = "strands"
+symbol = "strands_tools.use_aws"
+role = "tool"
+reference = true
+name_default = "use_aws"
+effects = ["private_data", "state_changing", "destructive"]
+consent_variable = "BYPASS_TOOL_CONSENT"
+
+# ---------------------------------------------------------------------------------------------
+# smolagents
+
+[[construct]]
+framework = "smolagents"
+symbol = "CodeAgent"
+role = "agent"
+params = ["tools", "model"]
+name = "name"
+prompt = ["instructions"]
+tools = ["tools"]
+delegates = ["managed_agents"]
+step_limit = { kw = "max_steps", default = 20 }
+backend_setting = { kw = "executor_type", default = "local", isolation = { local = "restricted_interpreter", docker = "container", e2b = "remote", modal = "remote", blaxel = "remote" } }
+imports_allowed = "additional_authorized_imports"
+executes_code = true
+
+[[construct]]
+framework = "smolagents"
+symbol = "ToolCallingAgent"
+role = "agent"
+params = ["tools", "model"]
+name = "name"
+prompt = ["instructions"]
+tools = ["tools"]
+delegates = ["managed_agents"]
+step_limit = { kw = "max_steps", default = 20 }
+
+[[construct]]
+framework = "smolagents"
+symbol = "tool"
+role = "tool"
+handler = "arg0"
+
+[[construct]]
+framework = "smolagents"
+symbol = "Tool().__subclass__"
+role = "tool"
+handler = "def:forward"
+name = "name"
+description = "description"
+
+[[construct]]
+framework = "smolagents"
+symbol = "load_tool"
+role = "tool"
+params = ["repo_id"]
+remote = { source = "repo_id", trust = "trust_remote_code" }
+
+[[construct]]
+framework = "smolagents"
+symbol = "Tool.from_hub"
+role = "tool"
+params = ["repo_id"]
+remote = { source = "repo_id", trust = "trust_remote_code" }
+
+[[construct]]
+framework = "smolagents"
+symbol = "ToolCollection.from_hub"
+role = "component"
+kind = "toolkit"
+params = ["collection_slug"]
+remote = { source = "collection_slug", trust = "trust_remote_code" }
+
+[[construct]]
+framework = "smolagents"
+symbol = "ToolCollection.from_mcp"
+role = "mcp_client"
+transport = "auto"
+params = ["server_parameters"]
+config = "server_parameters"
+remote = { trust = "trust_remote_code" }
+
+# ---------------------------------------------------------------------------------------------
+# MCP server SDKs: Python 2.x (MCPServer), 1.x (FastMCP), FastMCP, TypeScript
+
+[[construct]]
+framework = "mcp-python-sdk"
+symbol = "MCPServer"
+role = "mcp_server"
+params = ["name", "instructions"]
+name = "name"
+host = { kw = "host", default = "127.0.0.1" }
+auth = ["auth", "token_verifier", "auth_server_provider"]
+security = { kw = "transport_security" }
+rule_sets = ["mcp-python-2"]
+
+[[construct]]
+framework = "mcp-python-sdk"
+symbol = "FastMCP"
+role = "mcp_server"
+params = ["name", "instructions"]
+name = "name"
+host = { kw = "host", default = "127.0.0.1" }
+auth = ["auth", "token_verifier", "auth_server_provider"]
+security = { kw = "transport_security" }
+deprecated = ["mcp-python-2"]
+note = "mcp.server.fastmcp does not exist in MCP Python SDK 2.x; the class is MCPServer in mcp.server.mcpserver."
+
+[[construct]]
+framework = "mcp-python-sdk"
+symbol = "Server"
+role = "mcp_server"
+params = ["name"]
+name = "name"
+lowlevel = true
+
+[[construct]]
+framework = "fastmcp"
+symbol = "FastMCP"
+role = "mcp_server"
+params = ["name", "instructions"]
+name = "name"
+auth = ["auth"]
+dynamic_surface = ["mount", "import_server", "from_openapi", "from_fastapi", "as_proxy", "create_proxy"]
+
+[[construct]]
+framework = "mcp-typescript-sdk"
+symbol = "McpServer"
+role = "mcp_server"
+params = ["info"]
+name = "info.name"
+
+[[construct]]
+framework = "mcp-typescript-sdk"
+symbol = "Server"
+role = "mcp_server"
+params = ["info"]
+name = "info.name"
+lowlevel = true
+
+[[server_tool]]
+# The method that registers a tool on a server, with where its parts are.
+servers = ["MCPServer", "FastMCP"]
+method = "tool"
+handler = "arg0"
+name = "name"
+description = "description"
+params = ["name", "title", "description"]
+
+[[server_tool]]
+servers = ["FastMCP"]
+method = "add_tool"
+handler = "fn"
+name = "name"
+description = "description"
+params = ["fn"]
+
+[[server_tool]]
+servers = ["McpServer"]
+method = "registerTool"
+params = ["name", "config", "handler"]
+handler = "handler"
+name = "name"
+description = "config.description"
+
+[[server_tool]]
+servers = ["McpServer"]
+method = "tool"
+params = ["name", "description", "schema", "handler"]
+handler = "last"
+name = "name"
+description = "description"
+
+[[server_tool]]
+servers = ["Server"]
+method = "call_tool"
+handler = "arg0"
+lowlevel = true
+
+[[server_run]]
+# Methods that start or build the server's network transport.
+servers = ["MCPServer", "FastMCP"]
+methods = ["run", "streamable_http_app", "sse_app", "run_streamable_http_async", "run_sse_async", "http_app", "run_async"]
+host = { kw = "host" }
+transport = { kw = "transport" }
+security = { kw = "transport_security" }
+
+[[transport]]
+# HTTP server transports of the TypeScript SDK.
+symbols = ["StreamableHTTPServerTransport", "SSEServerTransport", "NodeStreamableHTTPServerTransport"]
+dns_rebinding = { kw = "enableDnsRebindingProtection", default = false }
+allowed_hosts = { kw = "allowedHosts" }

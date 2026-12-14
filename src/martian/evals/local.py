@@ -290,6 +290,7 @@ def create_local_app(home: Path, ui: Path, hosts: Sequence[str] = ALLOWED_HOSTS,
     targets = local_targets.LocalTargets(home)
     judge_settings = FileJudgeSettings(home / SETTINGS_FILE)
     worker = local_runs.LocalWorker(home, records, targets, judge_settings, concurrency=concurrency)
+    from martian.evals.local_scanner import scanner_router
     from martian.redteam.engine.launcher import LocalLauncher, local_launch_key
     from martian.redteam.server import findings as local_findings
     from martian.redteam.server import local as local_redteam
@@ -328,6 +329,7 @@ def create_local_app(home: Path, ui: Path, hosts: Sequence[str] = ALLOWED_HOSTS,
     app.include_router(local_media.router)
     app.include_router(local_redteam.router)
     app.include_router(local_findings.router)
+    app.include_router(scanner_router(home))
     app.mount("/", UiFiles(directory=ui, html=True), name="ui")
     app.add_middleware(_BrowserWrites)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(hosts))

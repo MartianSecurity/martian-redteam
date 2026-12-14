@@ -1,5 +1,28 @@
 # Security and data
 
+## Local Scanner data
+
+The [Scanner](scanner.md) reads local inputs without executing add-ons. Registry acquisition,
+reference lookups, remote listings and model review are separate opt-ins. They can send
+identifiers or file content outside the process. Treat reports as sensitive. No add-on
+sandbox runs in the SDK.
+
+The [local dashboard](scanner.md#local-dashboard) sends the selected files
+to the same local server as Evals. It stages them in a private temporary directory, removes
+that directory after inspection and stores the scan name, summary and both reports in
+`scanner/reports.sqlite` under the local data directory. Reports persist across restarts.
+They may contain file paths, excerpts and identifiers. Protect this directory and its backups.
+Anyone with access to the local server can read those reports across all projects.
+Exclude sensitive files before selecting a folder. The UI defaults to offline checks.
+With explicit approval for that selection, the SDK can send selected passages, file labels,
+purpose and extracted facts to the configured regional Bedrock endpoint. The SDK masks
+detected secrets. That cannot guarantee that every sensitive detail is removed. Saved
+findings can quote source material. The server supplies the token and never returns it
+to the browser. Run only trusted local jobs on a server with model credentials. Anyone
+who can reach the single-user API can request paid calls with the approval flag.
+Keep the service on loopback. Leaving the page does not stop an accepted review.
+Use separate resource limits when inspecting untrusted materials.
+
 ## Trust boundary
 
 ```text
@@ -585,7 +608,7 @@ The SDK accepts only typed operation results. It does not filter attack text or 
 
 ## MLflow trace-id path traversal
 
-The `evals` extra pins `mlflow-skinny` 3.18.0, the first release with both fixes below.
+The SDK pins `mlflow-skinny` 3.18.0, the first release with both fixes below.
 
 - **The advisory.** CVE-2026-53995 ([GHSA-wqmh-qccw-pqwf](https://github.com/advisories/GHSA-wqmh-qccw-pqwf),
   high) covers MLflow's file-based tracking store only. A trace id such as `../../x` sent to

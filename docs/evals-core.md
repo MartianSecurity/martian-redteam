@@ -3,7 +3,7 @@
 `martian.evals.server` is the evals core: the `/v1/evals` API that every edition of Martian Evals
 serves ([editions](#editions-and-entitlements)), and OpenTelemetry's `POST /v1/traces`
 ([OpenTelemetry traces](#opentelemetry-traces)). It runs on its own, with no Martian backend, and
-needs only `martian-sdk[evals]`.
+needs only `martian-sdk`.
 
 An app built with `create_app` also serves the red team core's `/v1/redteam` routes
 ([red team API](redteam-api.md)). They read red team runs from the same record store, as the same
@@ -3322,8 +3322,8 @@ of MLflow's tables to find nothing of a deleted trace but its run link, on SQLit
 ## The local edition (`martian ui`)
 
 `martian ui` serves the core and the Evals UI from one process on this machine, with no login and
-no other service, and opens the UI in the default browser. It needs `martian-sdk[evals]`, which
-includes the `uvicorn` server, and works offline. `martian.evals.local` builds it. The wheel ships
+no other service, and opens the UI in the default browser. The standard `martian-sdk` install
+includes the `uvicorn` server and works offline. `martian.evals.local` builds it. The wheel ships
 the built UI; [the release guide](releasing.md#the-evals-ui-in-the-wheel) says which build and how
 it is checked.
 
@@ -3392,7 +3392,7 @@ martian ui --ui-dir ../frontend/dist-evals   # another build, from `npm run buil
   from its own sign-in.
 - The API is the core's `/v1/evals` routes, its `POST /v1/traces` for OpenTelemetry exporters,
   the red team routes under `/v1/redteam` ([red team API](redteam-api.md)), the session call, and
-  the local targets and runs under `/v1/local`. The red team routes read the runs that
+  the local targets, runs and [Scanner with optional Bedrock GLM review](scanner.md#local-dashboard) under `/v1/local`. The red team routes read the runs that
   `martian redteam run` keeps in the same data folder, and a finding's status and comments are kept
   there. Starting, stopping or resuming a red team run runs the red team engine in the server's
   process (`LocalLauncher`, [red team API](redteam-api.md)); a run file's relative `file` is read
@@ -3403,7 +3403,7 @@ martian ui --ui-dir ../frontend/dist-evals   # another build, from `npm run buil
   The page and the other unhashed files are sent with `Cache-Control: no-cache`, so a browser
   asks again on every load and never keeps a page that names a previous build's files after an
   SDK upgrade; the build's hashed files under `assets/` are kept for a year (`immutable`).
-- The UI has an Evals section and a Red Team section in one sidebar. The Red Team pages set up and
+- The sidebar groups Evals, Red Team and Scanner. Scanner includes Scans and Findings. The Red Team pages set up and
   start a run against a local target, list runs and show a run's report, where a run is followed,
   stopped and resumed, an attempt, findings across runs, the catalogue and the framework maps.
 - Every page of the UI works against the local edition or is left out of it. The bootstrap's

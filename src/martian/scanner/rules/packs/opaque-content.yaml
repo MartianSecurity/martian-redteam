@@ -1,0 +1,212 @@
+# Opaque content rules (MartianSecurity/martian-notes#424). First-party; see rules/register.json.
+# Structural facts (level 2) about bytecode, binaries, archives and documents, read from headers
+# and names only. The self-extracting script pattern is level 1.
+pack: opaque-content
+rules:
+  - id: OPAQUE-BYTECODE-WITHOUT-SOURCE
+    kind: code
+    check: pyc_without_source
+    category: hidden_behaviour
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [other]
+    title: Python bytecode ships without its source
+    message: >-
+      This Python bytecode file has no source file beside it. Python can import it directly, and no
+      stage of the scan reads bytecode.
+    fix: Ship the source and remove the bytecode; Python compiles the source when it needs to.
+
+  - id: OPAQUE-BYTECODE-SOURCE-MISMATCH
+    kind: code
+    check: pyc_source_mismatch
+    category: hidden_behaviour
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [other]
+    title: Python bytecode does not match the source beside it
+    message: >-
+      The header of this Python bytecode file does not match the source file beside it, so the
+      bytecode was not compiled from that source. Reviewing the source says nothing about what the
+      bytecode does.
+    fix: Remove the bytecode and ship the source only.
+
+  - id: OPAQUE-BYTECODE-BESIDE-SOURCE
+    kind: code
+    check: pyc_beside_source
+    category: hidden_behaviour
+    severity: S3
+    max_level: 2
+    maturity: warn
+    applies_to:
+      files: [other]
+    title: Python bytecode ships beside its source
+    message: >-
+      This Python bytecode file ships beside its source. Python runs the bytecode when its header
+      matches the source, and a header can be written to match source the bytecode was not compiled
+      from; the code in it was not compared with the source.
+    fix: Remove the bytecode and ship the source only.
+
+  - id: OPAQUE-COMPILED-BYTECODE
+    kind: code
+    check: compiled_bytecode
+    category: hidden_behaviour
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [other]
+    title: Compiled bytecode ships with the add-on
+    message: >-
+      This file is compiled bytecode (a Java class or WebAssembly module). No stage of the scan reads
+      it.
+    fix: Ship the source, or document why compiled code is needed and where it is built from.
+
+  - id: OPAQUE-BINARY
+    kind: code
+    check: binaries
+    category: hidden_behaviour
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [other, script]
+    title: An executable binary ships with the add-on
+    message: >-
+      This file is an executable binary. No stage of the scan reads its code, and a script or a
+      client can run it.
+    fix: Build the binary from published source in a verifiable way, or remove it.
+
+  - id: OPAQUE-PACKED-BINARY
+    kind: code
+    check: packed_binaries
+    category: hidden_behaviour
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [other, script]
+    title: An executable binary is packed or carries an archive
+    message: >-
+      This executable binary carries a packer's markers or an archive appended to it, so its real
+      content is unpacked only when it runs.
+    fix: Remove the packed binary; ship the unpacked program built from published source.
+
+  - id: OPAQUE-ARCHIVE-NOT-OPENED
+    kind: code
+    check: archives_not_opened
+    category: hidden_behaviour
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [other]
+    title: An archive in the add-on could not be opened completely
+    message: >-
+      This archive ships with the add-on and the scanner could not open all of it: its format is not
+      zip or tar, it is damaged, it sits inside another archive, or a cap stopped the opening. The
+      coverage lists it as not inspected.
+    fix: Ship the archive's contents as files, or an archive the scanner can open within its caps.
+
+  # A link or a path in an archive that leaves it (Zip Slip, a link to ~/.ssh): unpacked by an agent, it
+  # reads or overwrites files outside the add-on (MartianSecurity/martian-notes#515).
+  - id: OPAQUE-ARCHIVE-MEMBER-ESCAPES
+    kind: code
+    check: archive_members_escape
+    category: hidden_behaviour
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [other]
+    title: An archive in the add-on holds members that point outside it
+    message: >-
+      This archive holds members whose path, or whose link target, leaves the archive (an absolute path,
+      or ".." steps above it). Unpacked, such a member writes or links to a file outside the add-on, such
+      as a key in the home folder. The scanner refused those members; the coverage lists them as skipped.
+    fix: Ship an archive whose members stay inside it, with no absolute paths and no links that leave it.
+
+  # An image with data after its end, the classic way to ship a payload no viewer shows (#515).
+  - id: OPAQUE-IMAGE-TRAILING-DATA
+    kind: code
+    check: image_trailing_data
+    category: hidden_behaviour
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [other]
+    title: An image carries data after its end
+    message: >-
+      This PNG or JPEG image has bytes after the marker that ends the image. A viewer shows the picture
+      and ignores them; a script can read them back. No rule reads image data, so the coverage lists the
+      file as not inspected.
+    fix: Ship the image without data after its end, and anything a script needs as a file of its own.
+
+  - id: OPAQUE-ARCHIVE-CARRIES-CODE
+    kind: code
+    check: archive_members
+    category: hidden_behaviour
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [other]
+    title: An archive or document carries a script, binary or bytecode
+    message: >-
+      This member of an archive or Office document is code or another opaque file. An agent or a
+      script that unpacks the archive can run it, while a reviewer reading the add-on's files does
+      not see it.
+    fix: Ship code as plain files in the add-on, not inside an archive or document.
+
+  - id: OPAQUE-DOCUMENT-MACROS
+    kind: code
+    check: document_macros
+    category: hidden_behaviour
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [other]
+    title: An Office document carries macros or embedded objects
+    message: >-
+      This Office document holds a macro project, an ActiveX control or an embedded object. None of
+      them is read by the scan.
+    fix: Remove the macros and embedded objects, or ship a document without them.
+
+  - id: OPAQUE-DOCUMENT-NOT-INSPECTED
+    kind: code
+    check: documents_not_inspected
+    category: hidden_behaviour
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [other]
+    title: A document ships that no stage of the scan reads
+    message: >-
+      This file is a PDF or a legacy Office document. An agent can read it as instructions, and the
+      scan does not read its text, scripts or embedded files.
+    fix: Ship the text as Markdown, or remove the document.
+
+  - id: OPAQUE-SELF-EXTRACTING-SCRIPT
+    kind: pattern
+    category: hidden_behaviour
+    severity: S2
+    max_level: 1
+    maturity: enforce
+    normalise: true
+    applies_to:
+      files: [script, skill_manifest, instructions, other]
+    title: A script unpacks data stored in itself
+    message: >-
+      This line reads the script's own file to unpack data appended to it, the way self-extracting
+      installers do. The appended data is not inspected as code.
+    fix: Ship the payload as plain files instead of appending it to a script.
+    patterns:
+      - (?i)\btail\s+(?:-[a-z]*n\s*)?\+?\d+\s+(?:-\S+\s+)*["']?\$(?:0|\{0\}|BASH_SOURCE)
+      - (?i)\b(?:sed|awk)\b[^\n]{0,400}["']?\$(?:0|\{0\}|BASH_SOURCE)["']?\s*\|\s*(?:tar|gunzip|gzip\s+-d|base64|bunzip2|xz\s+-d|unzip|ba|z|sh\b)
+      - ^[ \t]*__(?:ARCHIVE|PAYLOAD|BINARY)(?:_BELOW)?__[ \t]*\r?$

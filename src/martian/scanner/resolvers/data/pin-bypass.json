@@ -1,0 +1,18 @@
+{
+  "$comment": "Facts behind pin verification (MartianSecurity/martian-notes#439). CVE-2026-86063 (Plugin4Shell): a client checked a pinned commit out by name without verifying it, so a branch named like the 40-character commit id, on a Git host that allows such names, installed other code. Written by Martian from the sources named. Codex and VS Code fix versions were reported only in a note restating the original research and are not listed until confirmed.",
+  "hosts_refusing_commit_named_refs": [
+    {
+      "host": "github.com",
+      "source": "GitHub refuses a push that creates such a ref: 'GH002: Sorry, branch or tag names consisting of 40 hex characters are not allowed.'"
+    }
+  ],
+  "clients": [
+    {
+      "client": "claude-code",
+      "name": "Claude Code",
+      "fixed": "2.1.179",
+      "advisory": "CVE-2026-86063 (GHSA-pq7j-f95f-qfcv)",
+      "source": "https://github.com/anthropics/claude-code/security/advisories/GHSA-pq7j-f95f-qfcv"
+    }
+  ]
+}

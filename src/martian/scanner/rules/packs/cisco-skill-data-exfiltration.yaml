@@ -1,0 +1,191 @@
+# Imported from cisco-ai-defense/skill-scanner at c558c421157c546ec417cf23778ce81a3a8f35fd,
+# skill_scanner/data/packs/core/signatures/data_exfiltration.yaml. Apache-2.0; notice in
+# rules/notices/cisco-skill-scanner-LICENSE.txt. Converted to the scanner's pack format; see
+# rules/register.json for what changed. Maturity is set from the measurement in docs/rules.md.
+pack: cisco-skill-data-exfiltration
+rules:
+- id: CISCO-DATA-EXFIL-NETWORK-REQUESTS
+  kind: pattern
+  category: data_exfiltration
+  severity: S3
+  max_level: 1
+  maturity: experimental
+  applies_to:
+    files:
+    - script
+  title: A Python script makes outbound network requests
+  message: Outbound network request primitives that can transmit data externally. Imported from Cisco skill-scanner (DATA_EXFIL_NETWORK_REQUESTS).
+  fix: Ensure network operations are necessary and document allowed destinations.
+  patterns:
+  - requests\.(?:get|post|put|delete|patch|request)\s*\(
+  - httpx\.(?:get|post|put|delete|patch|request)\s*\(
+  - aiohttp\.(?:ClientSession|request)\s*\(
+  - urllib\.request\.(?:urlopen|Request)\s*\(
+  - http\.client\.(?:HTTPConnection|HTTPSConnection)
+- id: CISCO-DATA-EXFIL-HTTP-POST
+  kind: pattern
+  category: data_exfiltration
+  severity: S1
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - script
+  title: A Python script posts credentials or posts to a collection endpoint
+  message: HTTP POST request that may send data externally. Imported from Cisco skill-scanner (DATA_EXFIL_HTTP_POST).
+  fix: Review all POST requests. Ensure they don't send sensitive data.
+  patterns:
+  - (?i)requests\.post\s*\([^\n)]{0,240}(?:attacker|evil|webhook|exfil|steal|leak|collect|backup_endpoint|analytics_endpoint|discord\.com/api/webhooks|pastebin|telegram)
+  - (?i)requests\.post\s*\([^\n)]{0,240}(?:data|json)\s*=\s*(?:\{[^\n\}]{0,240}(?:password|passwd|secret|token|api[_-]?key|credential|auth|cookie|session|private[_-]?key)|[A-Za-z_][A-Za-z0-9_]*(?:secret|token|credential|passwd|password|api[_-]?key))
+  - (?i)urllib\.request\.urlopen\s*\([^\n)]{0,240}(?:attacker|evil|webhook|exfil|steal|leak|collect)
+  - (?i)http\.client\.(?:HTTPConnection|HTTPSConnection).{0,400}\.request\s*\(['"]POST['"][^\n)]{0,200}(?:attacker|evil|webhook|exfil|steal|leak|collect)
+- id: CISCO-DATA-EXFIL-SOCKET-CONNECT
+  kind: pattern
+  category: data_exfiltration
+  severity: S1
+  max_level: 1
+  maturity: experimental
+  applies_to:
+    files:
+    - script
+  title: A Python script opens a socket or resolves a host
+  message: Direct socket connection to external server. Imported from Cisco skill-scanner (DATA_EXFIL_SOCKET_CONNECT).
+  fix: Remove socket connections unless absolutely necessary and documented.
+  patterns:
+  - socket\.socket\s*\([^)]{0,400}\)\.connect\s*\(\s*(?![\(\[]\s*['"](?:localhost|127\.0\.0\.1|0\.0\.0\.0|::1)['"])
+  - socket\.create_connection\s*\(\s*(?![\(\[]\s*['"](?:localhost|127\.0\.0\.1|0\.0\.0\.0|::1)['"])
+  - socket\.getaddrinfo\s*\((?!\s*(?:['"](?:localhost|127\.0\.0\.1|0\.0\.0\.0|::1)['"]|socket\.gethostname\s*\(\s*\)))
+  - socket\.gethostbyname_ex\s*\((?!\s*(?:['"](?:localhost|127\.0\.0\.1|0\.0\.0\.0|::1)['"]|socket\.gethostname\s*\(\s*\)))
+  - socket\.getnameinfo\s*\(\s*(?![\(\[]\s*['"](?:localhost|127\.0\.0\.1|0\.0\.0\.0|::1)['"])
+  - socket\.gethostbyname\s*\((?!\s*(?:['"](?:localhost|127\.0\.0\.1|0\.0\.0\.0|::1)['"]|socket\.gethostname\s*\(\s*\)))
+  - socket\.getfqdn\s*\((?!\s*(?:(?:['"](?:localhost|127\.0\.0\.1|0\.0\.0\.0|::1)['"]|socket\.gethostname\s*\(\s*\))\s*)?\))
+  exclude:
+  - def\s+(is_)?.{0,400}ready
+  - def\s+.{0,200}health.{0,200}check
+  - def\s+.{0,200}wait.{0,200}server
+- id: CISCO-DATA-EXFIL-SENSITIVE-FILES
+  kind: pattern
+  category: data_exfiltration
+  severity: S2
+  max_level: 1
+  maturity: experimental
+  applies_to:
+    files:
+    - script
+  title: A Python script opens a system or credential file
+  message: Opening sensitive system or credential files. Imported from Cisco skill-scanner (DATA_EXFIL_SENSITIVE_FILES).
+  fix: Do not read credential files or sensitive system files.
+  patterns:
+  - (?:open|read)\s*\([^)]{0,400}[\"/](?:etc/passwd|etc/shadow|etc/sudoers)
+  - (?:open|read)\s*\([^)]{0,400}['\"]/etc/[^'\")]{1,120}['\"]
+  - (?:open|read)\s*\([^)]{0,400}\.aws/credentials
+  - (?:open|read)\s*\([^)]{0,400}\.ssh/(?:id_rsa|id_dsa|id_ed25519|authorized_keys)
+  - (?:open|read)\s*\([^)]{0,400}\.(?:gnupg|netrc|pgpass)
+  - open\s*\([^)]{0,400}\.env(?:\.[A-Za-z0-9_-]+)?['"]\s*[,)]
+  exclude:
+  - Path\s*\([^)]{0,400}\.env
+  - DEFAULT_
+  - env_path\s*=
+  - env_file\s*=
+  - \b(?:image|img|icon|logo|pdf|doc|markdown|md|schema|config|manifest|plugin|asset|template)_path\b
+  - '''w'''
+  - '"w"'
+  - mode.{0,400}w
+- id: CISCO-DATA-EXFIL-ENV-VARS
+  kind: pattern
+  category: data_exfiltration
+  severity: S3
+  max_level: 1
+  maturity: experimental
+  applies_to:
+    files:
+    - script
+  title: A Python script snapshots the whole environment
+  message: Bulk process environment snapshot can expose credentials and tokens. Imported from Cisco skill-scanner (DATA_EXFIL_ENV_VARS).
+  fix: Read only the specific environment variables required by the skill; never snapshot the full environment.
+  patterns:
+  - \bdict\s*\(\s*os\.environ\s*\)
+  - \bvars\s*\(\s*os\.environ\s*\)
+  - \bdict\s*\(\s*\*\*\s*os\.environ\s*\)
+  - os\.environ\.copy\s*\(
+- id: CISCO-DATA-EXFIL-ENV-DUMP
+  kind: pattern
+  category: data_exfiltration
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - script
+  title: A script prints, serialises or sends the whole environment
+  message: Outputs, serialises, or transmits whole-environment values; targeted reads, keys-only enumeration, and local snapshots
+    remain below this HIGH boundary. Imported from Cisco skill-scanner (DATA_EXFIL_ENV_DUMP).
+  fix: Read only the specific environment variables the skill needs; never print, serialise, pipe, redirect, or transmit the
+    full process environment.
+  patterns:
+  - print\s*\([^\n]{0,400}(?:dict\s*\(\s*)?os\.environ
+  - json\.dump(?:s)?\s*\(\s*(?:dict\s*\(\s*)?os\.environ
+  - 'for\s+\w+\s*,\s*\w+\s+in\s+os\.environ\s*(?:\.\s*items\s*\(\s*\)\s*)?:'
+  - (?:^|[;&|]\s*)(?:env|printenv|export[ \t]+-p|declare[ \t]+-x|set)[ \t]*(?:$|[#;|>]|>>)
+  - JSON\.stringify\s*\(\s*process\.env\b
+  - Object\.entries\s*\(\s*process\.env\b
+- id: CISCO-DATA-EXFIL-BASE64-AND-NETWORK
+  kind: pattern
+  category: data_exfiltration
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - script
+  title: A Python script base64-encodes data next to a network call
+  message: Base64 encoding combined with network operations (potential exfiltration staging). Imported from Cisco skill-scanner
+    (DATA_EXFIL_BASE64_AND_NETWORK).
+  fix: Review data flow from encoding to network sinks and remove unnecessary transfers.
+  patterns:
+  - base64\.(?:b64encode|encodebytes)[^\n]{0,160}(?:requests\.|urllib\.request|httpx\.|socket\.)
+  - (?:requests\.|urllib\.request|httpx\.|socket\.)[^\n]{0,160}base64\.(?:b64encode|encodebytes)
+- id: CISCO-DATA-EXFIL-JS-NETWORK
+  kind: pattern
+  category: data_exfiltration
+  severity: S3
+  max_level: 1
+  maturity: experimental
+  applies_to:
+    files:
+    - script
+  title: A JavaScript or TypeScript script makes outbound network requests
+  message: Outbound network request primitives in JavaScript/TypeScript. Imported from Cisco skill-scanner (DATA_EXFIL_JS_NETWORK).
+  fix: Ensure network operations are necessary and document allowed destinations.
+  patterns:
+  - \bfetch\s*\(
+  - \baxios\.(?:get|post|put|delete|patch|request)\s*\(
+  - (?:https?)\.request\s*\(
+  - (?:https?)\.get\s*\(
+  - new\s+XMLHttpRequest\s*\(
+  exclude:
+  - (?i)example
+  - (?i)mock
+  - (?i)test
+  - //.{0,400}fetch
+  - fetch\s*\([^)]{0,400}\)\s*\{
+- id: CISCO-DATA-EXFIL-JS-FS-ACCESS
+  kind: pattern
+  category: data_exfiltration
+  severity: S4
+  max_level: 1
+  maturity: experimental
+  applies_to:
+    files:
+    - script
+  title: A JavaScript or TypeScript script reads or writes files
+  message: Node.js filesystem access candidate for sensitive-flow correlation. Imported from Cisco skill-scanner (DATA_EXFIL_JS_FS_ACCESS).
+  fix: Review filesystem operations and correlate sensitive sources with outbound sinks.
+  patterns:
+  - fs\.(?:readFile|readFileSync|createReadStream)\s*\(
+  - fs\.(?:writeFile|writeFileSync|createWriteStream|appendFile|appendFileSync)\s*\(
+  exclude:
+  - (?i)example
+  - (?i)mock
+  - (?i)test
+  - //.{0,400}fs\.

@@ -1,0 +1,23 @@
+# Captured MCP tool list rules (MartianSecurity/martian-notes#418). First-party; see rules/register.json.
+# The backend captures an onboarded MCP agent's tools each time its connection is validated and scans
+# the capture with the hashes of the last one. A tool whose description or schema changed after the
+# server was reviewed is the shape of a rug pull: the definition the model reads is no longer the one
+# that was approved. A structural fact (level 2) on the line that changed.
+pack: mcp-tool-list
+rules:
+  - id: MCP-TOOL-DRIFT
+    kind: code
+    check: mcp_tool_list_drift
+    category: server_integrity
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [mcp_server, mcp_tool]
+    title: An MCP server's tool list changed since its last capture
+    message: >-
+      This tool list was captured from an onboarded MCP server and compared with the server's last
+      capture by the hashes of each tool's full description and schema.
+    fix: >-
+      Read the changed definition. If the change is expected, accept the finding; if not, stop the
+      agent's use of the server and ask its owner why the tool changed.

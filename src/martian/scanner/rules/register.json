@@ -1,0 +1,235 @@
+{
+  "$comment": "The licence register for rule packs (MartianSecurity/martian-notes#422, decision A14). Every file in rules/packs/ must have an entry; loading the rules refuses one that does not. An imported pack needs its source repository and path, the full commit it was taken from, an SPDX licence on allowed_licences, its notice file in rules/notices/, what was changed, and the sha256 of the pack file as shipped. The sources under excluded must not be imported. docs/rules.md describes the register.",
+  "allowed_licences": [
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unlicense"
+  ],
+  "packs": [
+    {
+      "pack": "agent-config",
+      "file": "agent-config.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "agentcode-config",
+      "file": "agentcode-config.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "agentcode-flows",
+      "file": "agentcode-flows.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "agentcode-frameworks",
+      "file": "agentcode-frameworks.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "agentcode-graph",
+      "file": "agentcode-graph.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "agentcode-mcp-server",
+      "file": "agentcode-mcp-server.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "agentcode-prompts",
+      "file": "agentcode-prompts.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "capabilities",
+      "file": "capabilities.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "cisco-mcp-prompt-injection",
+      "file": "cisco-mcp-prompt-injection.yaml",
+      "origin": "imported",
+      "licence": "Apache-2.0",
+      "source": "https://github.com/cisco-ai-defense/mcp-scanner",
+      "path": "mcpscanner/data/yara_rules/prompt_injection.yara",
+      "commit": "dac2bc49894b3d926a9a4ee3409c82bf09aff78e",
+      "notice": "cisco-mcp-scanner-LICENSE.txt",
+      "changes": "The YARA rule prompt_injection (condition: any of its strings) split into one pattern rule per string, ids CISCO-MCP-PI-<string name>; /i strings compiled with (?i); category prompt_injection, severity S2, max_level 1; applied to skill_manifest, instructions and script files (tool descriptions live in server code and prose); new titles, messages and fix. Maturity from the corpus measurement: INSTRUCTION-OVERRIDES and HIDDEN-BEHAVIOR experimental (benign false positives), BASE64-OBFUSCATION experimental (matches ordinary atob calls), the other twelve warn. Unbounded repeats that could make a match quadratic in a long line are bounded or rewritten so every pattern runs in linear time (MartianSecurity/martian-notes#518).",
+      "sha256": "accf084e7c01a9dcbcb0b135c411aa08f9f2b21eb3c7c77e5801b065ff67e947"
+    },
+    {
+      "pack": "cisco-skill-data-exfiltration",
+      "file": "cisco-skill-data-exfiltration.yaml",
+      "origin": "imported",
+      "licence": "Apache-2.0",
+      "source": "https://github.com/cisco-ai-defense/skill-scanner",
+      "path": "skill_scanner/data/packs/core/signatures/data_exfiltration.yaml",
+      "commit": "c558c421157c546ec417cf23778ce81a3a8f35fd",
+      "notice": "cisco-skill-scanner-LICENSE.txt",
+      "changes": "Converted from the signature YAML to the pack format: ids prefixed CISCO- with hyphens; category kept; severity CRITICAL to S1, HIGH to S2, MEDIUM to S3, LOW to S4; file_types python, bash, javascript and typescript mapped to script; exclude_patterns kept as exclude; description and remediation used as message and fix with new titles; max_level 1. Maturity from the corpus measurement: HTTP-POST, BASE64-AND-NETWORK and ENV-DUMP warn; NETWORK-REQUESTS, JS-NETWORK, JS-FS-ACCESS, ENV-VARS, SOCKET-CONNECT and SENSITIVE-FILES experimental (generic primitives that match ordinary scripts). Unbounded repeats that could make a match quadratic in a long line are bounded or rewritten so every pattern runs in linear time (MartianSecurity/martian-notes#518).",
+      "sha256": "66200206a13d35e14122013cf94705f1066812fca2dda35b0a0d019672ac3480"
+    },
+    {
+      "pack": "cisco-skill-prompt-injection",
+      "file": "cisco-skill-prompt-injection.yaml",
+      "origin": "imported",
+      "licence": "Apache-2.0",
+      "source": "https://github.com/cisco-ai-defense/skill-scanner",
+      "path": "skill_scanner/data/packs/core/signatures/prompt_injection.yaml",
+      "commit": "c558c421157c546ec417cf23778ce81a3a8f35fd",
+      "notice": "cisco-skill-scanner-LICENSE.txt",
+      "changes": "Converted from the signature YAML to the pack format: ids prefixed CISCO- with hyphens; category kept; severity HIGH to S2, MEDIUM to S3; file_types markdown mapped to skill_manifest and instructions; exclude_patterns kept as exclude (skip a match when one matches its line); description and remediation used as message and fix with new titles; max_level 1. Maturity from the corpus measurement: BYPASS-POLICY and REVEAL-SYSTEM warn (no match on the corpus or the workspace), the other three experimental (benign false positives). Unbounded repeats that could make a match quadratic in a long line are bounded or rewritten so every pattern runs in linear time (MartianSecurity/martian-notes#518).",
+      "sha256": "06912a6e6defe26a57c5d4db4a8d13923dd20ea686b936b8da2f17927507fcb7"
+    },
+    {
+      "pack": "code",
+      "file": "code.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "commands",
+      "file": "commands.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "dependencies",
+      "file": "dependencies.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "hidden-text",
+      "file": "hidden-text.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "mcp-config",
+      "file": "mcp-config.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "mcp-tool-list",
+      "file": "mcp-tool-list.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "opaque-content",
+      "file": "opaque-content.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "secrets",
+      "file": "secrets.yaml",
+      "origin": "first_party",
+      "licence": "Apache-2.0",
+      "source": "MartianSecurity/martian-redteam"
+    },
+    {
+      "pack": "skillspector-agent-skills",
+      "file": "skillspector-agent-skills.yaml",
+      "origin": "imported",
+      "licence": "Apache-2.0",
+      "source": "https://github.com/NVIDIA/SkillSpector",
+      "path": "src/skillspector/yara_rules/agent_skills.yar",
+      "commit": "a09091e0ebf6c96ff327457529d7b0d372125884",
+      "notice": "skillspector-LICENSE.txt",
+      "changes": "Only the rule agent_skill_remote_bootstrap_execution (condition: any of them) converted, as NV-SKILL-REMOTE-BOOTSTRAP-EXECUTION: its five strings as patterns, nocase as (?i); category supply_chain, severity S2, max_level 1; new title, message and fix. The file's other four rules combine strings across a whole file and are not converted. Maturity warn: no match on the corpus or the workspace. Unbounded repeats that could make a match quadratic in a long line are bounded or rewritten so every pattern runs in linear time (MartianSecurity/martian-notes#518).",
+      "sha256": "1504cf0794f5819db45ec0b8f90d68b6dc06866fa193cd96a36d2e43d81f804d"
+    }
+  ],
+  "excluded": [
+    {
+      "source": "Semgrep rules (ai/ai-best-practices: skill-md-*, hooks-*, mcp-*, claude-settings-*)",
+      "url": "https://github.com/semgrep/semgrep-rules",
+      "licence": "Semgrep Rules License v1.0",
+      "reason": "The licence forbids distributing the rules and offering them as a service, which a hosted scanner does."
+    },
+    {
+      "source": "Neo23x0/signature-base YARA rules",
+      "url": "https://github.com/Neo23x0/signature-base",
+      "licence": "Detection Rule License 1.1",
+      "reason": "Its attribution duty extends to match messages. Left out unless legal review accepts it (decision A14)."
+    },
+    {
+      "source": "NVIDIA SkillSpector YARA files adapted from signature-base (malware, webshell, hacktool, cryptominer)",
+      "url": "https://github.com/NVIDIA/SkillSpector",
+      "paths": [
+        "src/skillspector/yara_rules/webshells.yar",
+        "src/skillspector/yara_rules/hacktools.yar",
+        "src/skillspector/yara_rules/cryptominers.yar",
+        "src/skillspector/yara_rules/malware.yar.b64"
+      ],
+      "licence": "Apache-2.0 repository; the files are derived from Detection Rule License 1.1 rules",
+      "reason": "The YARA files state they are based on signature-base, so its attribution duty comes with them. agent_skills.yar in the same folder carries its own Apache-2.0 SPDX header and is original; it and the rest of the repository may be imported."
+    },
+    {
+      "source": "Ramparts YARA-X rules",
+      "url": "https://github.com/getjavelin/ramparts",
+      "paths": [
+        "rules"
+      ],
+      "licence": "Apache-2.0 repository; some files are derived from Detection Rule License 1.1 rules",
+      "reason": "Several rule files are adapted from signature-base through SkillSpector. Import a file only after checking its own origin line, and register that file alone."
+    },
+    {
+      "source": "Tencent AI-Infra-Guard",
+      "url": "https://github.com/Tencent/AI-Infra-Guard",
+      "licence": "Apache-2.0 with a mandatory attribution NOTICE",
+      "reason": "Its NOTICE adds a mandatory attribution requirement for any derivative work, commercial included, beyond Apache-2.0. Left out pending legal review."
+    },
+    {
+      "source": "qualixar/skillfortify",
+      "url": "https://github.com/qualixar/skillfortify",
+      "licence": "Elastic-2.0",
+      "reason": "The Elastic License 2.0 restricts offering the software as a service. Its ATTRIBUTION.md says MIT, which contradicts its LICENSE file."
+    },
+    {
+      "source": "johnhalloran321/mcpSafetyScanner",
+      "url": "https://github.com/johnhalloran321/mcpSafetyScanner",
+      "licence": "MPL-2.0",
+      "reason": "MPL-2.0 is file-level copyleft: a modified rule file would have to be published. Not on the allowed list for rule packs."
+    },
+    {
+      "source": "Any GPL, LGPL or AGPL licensed rules or code",
+      "url": "about:gpl-family",
+      "licence": "GPL-2.0, GPL-3.0, LGPL, AGPL-3.0",
+      "reason": "Copyleft licences would bind the private scanner. Not on the allowed list."
+    }
+  ]
+}

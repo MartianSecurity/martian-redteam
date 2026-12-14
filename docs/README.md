@@ -1,7 +1,7 @@
 # Martian SDK documentation
 
 `martian-sdk` is the customer entry point for Martian Protect outside the
-console. It contains evals and redteam modules with one scoped customer API
+console. It includes the [offline Scanner](scanner.md). Hosted Evals and Red Team use one scoped customer API
 token and approved Backend origin. Customer target callbacks stay local;
 Backend admits/stores work and Agents performs generation/judging. Start with
 [Unified SDK and CI](sdk-and-ci.md) for standalone Python, YAML and CI use.

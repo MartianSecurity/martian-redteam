@@ -1,0 +1,46 @@
+{
+  "$comment": "Facts the domain resolver uses (MartianSecurity/martian-notes#438). Written by Martian from the registries' and providers' own documentation; nothing is copied from the Public Suffix List.",
+  "multi_label_suffixes": {
+    "$comment": "Country-code domains where names are registered at the third level (example.co.uk). A name under one of these has its registrable domain one label deeper. The list is short on purpose: a name under a suffix not listed here is looked up one level too high, and a registry answer that disagrees with DNS is then reported as unresolved, never as unregistered.",
+    "suffixes": [
+      "co.uk", "org.uk", "me.uk", "ltd.uk", "plc.uk", "net.uk", "ac.uk", "gov.uk", "sch.uk", "nhs.uk",
+      "com.au", "net.au", "org.au", "edu.au", "gov.au", "id.au", "asn.au",
+      "co.nz", "org.nz", "net.nz", "govt.nz", "ac.nz", "school.nz",
+      "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp", "ad.jp", "ed.jp", "gr.jp", "lg.jp",
+      "co.kr", "or.kr", "ne.kr", "go.kr", "ac.kr", "re.kr",
+      "co.in", "net.in", "org.in", "firm.in", "gen.in", "ind.in", "ac.in", "edu.in", "gov.in", "res.in",
+      "com.br", "net.br", "org.br", "gov.br", "edu.br",
+      "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn",
+      "co.za", "org.za", "net.za", "gov.za", "ac.za",
+      "com.mx", "org.mx", "gob.mx", "edu.mx", "net.mx",
+      "com.tr", "net.tr", "org.tr", "gov.tr", "edu.tr",
+      "com.sg", "net.sg", "org.sg", "gov.sg", "edu.sg",
+      "com.hk", "net.hk", "org.hk", "gov.hk", "edu.hk",
+      "com.tw", "net.tw", "org.tw", "gov.tw", "edu.tw",
+      "com.ar", "net.ar", "org.ar", "gob.ar",
+      "co.il", "org.il", "net.il", "ac.il", "gov.il",
+      "co.id", "or.id", "ac.id", "go.id", "web.id",
+      "com.my", "net.my", "org.my", "gov.my", "edu.my",
+      "com.ph", "net.ph", "org.ph", "gov.ph", "edu.ph",
+      "com.ng", "org.ng", "gov.ng", "com.pk", "org.pk",
+      "com.ua", "net.ua", "org.ua",
+      "co.th", "in.th", "or.th", "ac.th", "go.th",
+      "com.vn", "net.vn", "org.vn",
+      "com.eg", "com.sa"
+    ]
+  },
+  "parking_nameservers": {
+    "$comment": "Name-server domains run by domain-parking and domain-sale services. A domain delegated to one of these serves a parking or for-sale page, not the content an add-on expects. Each source is the service's own instructions for parking a domain with it.",
+    "services": [
+      {"name": "Sedo", "nameserver_domain": "sedoparking.com", "source": "https://sedo.com/us/parking/ (park by setting ns1.sedoparking.com and ns2.sedoparking.com)"},
+      {"name": "ParkingCrew", "nameserver_domain": "parkingcrew.net", "source": "https://www.parkingcrew.com (park by setting ns1.parkingcrew.net and ns2.parkingcrew.net)"},
+      {"name": "Bodis", "nameserver_domain": "bodis.com", "source": "https://www.bodis.com (park by setting ns1.bodis.com and ns2.bodis.com)"},
+      {"name": "Above.com", "nameserver_domain": "above.com", "source": "https://www.above.com (park by setting ns1.above.com and ns2.above.com)"},
+      {"name": "Afternic", "nameserver_domain": "afternic.com", "source": "https://www.afternic.com (fast transfer and for-sale pages through ns1.afternic.com and ns2.afternic.com)"}
+    ]
+  },
+  "internal_words": {
+    "$comment": "Words that make a name look like an internal host (corp.com, render-internal.com). An unregistered name that looks internal is called out: software and people treat such names as private, so whoever registers one receives traffic meant for an internal service.",
+    "words": ["internal", "intranet", "corp", "corporate", "private", "staging", "local", "lan", "vpn", "sso", "admin", "dev"]
+  }
+}

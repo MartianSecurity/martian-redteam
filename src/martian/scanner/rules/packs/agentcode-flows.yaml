@@ -1,0 +1,154 @@
+# Data flows in agent code (MartianSecurity/martian-notes#496). First-party; see rules/register.json.
+# No analysis traces data through a model, so the flows are two halves: what the model chooses (a
+# tool's parameters, a model's output) into a dangerous sink, and what an outsider chooses (request
+# data, fetched content) into a system prompt or a tool description. The parse stage traces them
+# backwards through one file (martian_scanner.agentcode.flows); each finding cites the source and the
+# sink. Level 2: the flow is read from the code; whether it can be exploited is not claimed.
+pack: agentcode-flows
+rules:
+  - id: AGENT-TOOL-INPUT-TO-SHELL
+    kind: code
+    check: agent_flow
+    category: agent_code_weakness
+    severity: S1
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_tool]
+    title: A tool parameter reaches a shell command
+    message: >-
+      A parameter of this tool, which the model fills and a prompt injection can steer, reaches a shell
+      or the program a process runs.
+    fix: Pass fixed argument lists without a shell, check the parameter against an allow-list, or quote it with shlex.quote.
+    mappings:
+      cwe: [CWE-78]
+
+  - id: AGENT-TOOL-INPUT-TO-CODE
+    kind: code
+    check: agent_flow
+    category: agent_code_weakness
+    severity: S1
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_tool]
+    title: A tool parameter reaches code evaluation
+    message: >-
+      A parameter of this tool, which the model fills, reaches eval, exec, compile or an unsafe
+      deserialiser.
+    fix: Parse the parameter as data (json.loads, ast.literal_eval) instead of evaluating it.
+    mappings:
+      cwe: [CWE-94, CWE-95, CWE-502]
+
+  - id: AGENT-TOOL-INPUT-TO-SQL
+    kind: code
+    check: agent_flow
+    category: agent_code_weakness
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_tool]
+    title: A tool parameter is built into an SQL statement
+    message: >-
+      A parameter of this tool, which the model fills, is built into the text of an SQL statement
+      rather than passed as a bound parameter.
+    fix: Pass the value as a query parameter (cursor.execute(sql, params)).
+    mappings:
+      cwe: [CWE-94]
+
+  - id: AGENT-TOOL-INPUT-TO-PATH
+    kind: code
+    check: agent_flow
+    category: agent_code_weakness
+    severity: S3
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent_tool]
+    title: A tool parameter is used as a file path
+    message: >-
+      A parameter of this tool, which the model fills, is used as a file path with no check that keeps
+      it inside a folder.
+    fix: Resolve the path and check that it stays inside the folder the tool may use.
+
+  - id: AGENT-TOOL-INPUT-TO-URL
+    kind: code
+    check: agent_flow
+    category: agent_code_weakness
+    severity: S3
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent_tool]
+    title: A tool parameter is used as a request address
+    message: >-
+      A parameter of this tool, which the model fills, is the address of an HTTP request with no check
+      on where it points, so private and metadata addresses are reachable.
+    fix: Check the address against an allow-list, and refuse private, loopback and metadata addresses.
+    mappings:
+      cwe: [CWE-918]
+
+  - id: AGENT-MODEL-OUTPUT-TO-EXECUTION
+    kind: code
+    check: agent_flow
+    category: agent_code_weakness
+    severity: S1
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_code]
+    title: Model output is run as a command or code
+    message: >-
+      Text a model returned reaches a shell, a process or code evaluation. Whoever can put text in front
+      of the model can choose what runs.
+    fix: Let the model choose among fixed actions, and map its choice to commands written in the code.
+    mappings:
+      cwe: [CWE-78, CWE-94]
+
+  - id: AGENT-MODEL-OUTPUT-TO-SQL
+    kind: code
+    check: agent_flow
+    category: agent_code_weakness
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_code]
+    title: Model output is run as SQL
+    message: Text a model returned is built into an SQL statement that the code runs.
+    fix: Run only statements written in the code, with the model's values as bound parameters.
+
+  - id: AGENT-UNTRUSTED-INPUT-IN-PROMPT
+    kind: code
+    check: agent_untrusted_in_prompt
+    category: agent_code_weakness
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_prompt]
+    title: Outside content is put into a system prompt
+    message: >-
+      A value someone outside the code chooses is put into the system prompt or instructions, where the
+      model reads it with the authority of the developer.
+    fix: Pass outside content in a user message, marked as data, and keep the system prompt constant.
+    mappings:
+      cwe: [CWE-1427]
+
+  - id: AGENT-UNTRUSTED-INPUT-IN-TOOL-DESCRIPTION
+    kind: code
+    check: agent_untrusted_in_prompt
+    category: agent_code_weakness
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_tool]
+    title: Outside content is put into a tool description
+    message: >-
+      A value someone outside the code chooses is put into a tool's description, which the model reads
+      as instructions.
+    fix: Write tool descriptions as constant text.
+    mappings:
+      cwe: [CWE-1427]

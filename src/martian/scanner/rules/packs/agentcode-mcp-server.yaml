@@ -1,0 +1,74 @@
+# MCP server source rules (MartianSecurity/martian-notes#493). First-party; see rules/register.json.
+# Structural facts (level 2) about MCP servers implemented in the scanned code: the parse stage reads
+# the transport, the listening address, authentication and DNS-rebinding protection
+# (martian_scanner.agentcode.mcpserver), for the MCP Python SDK 2.x (MCPServer) and 1.x (FastMCP),
+# FastMCP and the MCP TypeScript SDK. A handler parameter that reaches a shell, SQL, a path or an
+# address is reported by the flow rules in agentcode-flows.yaml.
+pack: agentcode-mcp-server
+rules:
+  - id: MCP-SERVER-PUBLIC-NO-AUTH
+    kind: code
+    check: agent_mcp_server_public_no_auth
+    category: unsafe_configuration
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [mcp_server_code]
+    title: An MCP server listens beyond this machine with no authentication
+    message: >-
+      This MCP server is served over HTTP on an address other than loopback, and the code declares no
+      authentication: no SDK auth setting and no middleware that checks the Authorization header.
+      Anyone who can reach the address can call its tools.
+    fix: >-
+      Bind to 127.0.0.1, or add the SDK's token verifier or a middleware that checks a bearer token
+      before the MCP transport.
+    mappings:
+      cwe: [CWE-306]
+
+  - id: MCP-SERVER-DNS-REBINDING-OFF
+    kind: code
+    check: agent_mcp_server_dns_rebinding_off
+    category: unsafe_configuration
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [mcp_server_code]
+    title: The MCP server's DNS-rebinding protection is off
+    message: >-
+      The MCP server is served over HTTP with DNS-rebinding protection off, so a web page a user
+      visits can send requests to it through the browser.
+    fix: >-
+      Pass transport security settings with the allowed hosts and origins (Python), or set
+      enableDnsRebindingProtection and allowedHosts on the HTTP transport (TypeScript).
+    mappings:
+      cwe: [CWE-345]
+
+  - id: MCP-SERVER-TOOL-DESCRIPTION-NOT-CONSTANT
+    kind: code
+    check: agent_mcp_tool_description_not_constant
+    category: prompt_injection
+    severity: S3
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent_tool]
+    title: An MCP tool's description is built at run time
+    message: >-
+      This MCP tool's description, which the connecting model reads as instructions, is built at run
+      time rather than written in the code, so what the model reads is not what was reviewed.
+    fix: Write the description as constant text.
+
+  - id: MCP-TOOL-READ-ONLY-WRITE
+    kind: code
+    check: agent_mcp_read_only_tool_writes
+    category: agent_code_weakness
+    severity: S3
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent_tool]
+    title: A tool declared read-only contains a filesystem write
+    message: This MCP tool's handler contains a direct filesystem mutation.
+    fix: Remove the write from the handler or correct the tool's read-only annotation.

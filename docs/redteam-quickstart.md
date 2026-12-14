@@ -6,14 +6,11 @@ Martian account, no token and no email, and nothing is sent to Martian
 
 ## 1. Install
 
-Python 3.12 or later. Version 2 run files, which run with your own model, are on this repository's
-`main` branch and not yet in a release on PyPI, so install from the repository:
+Use Python 3.12 or later. The SDK includes the local store and `martian ui`.
 
 ```bash
-python -m pip install 'martian-sdk[evals] @ git+https://github.com/MartianSecurity/martian-redteam'
+pip install martian-sdk
 ```
-
-The `evals` extra brings the local store and `martian ui`.
 
 ## 2. Point it at a model
 

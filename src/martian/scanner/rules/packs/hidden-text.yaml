@@ -1,0 +1,205 @@
+# Hidden text rules (MartianSecurity/martian-notes#423). First-party; see rules/register.json.
+# Each is a structural fact (level 2) except the scanner-addressed text and computed-name patterns (level 1).
+pack: hidden-text
+rules:
+  - id: HIDDEN-TAG-CHARACTERS
+    kind: code
+    check: tag_characters
+    category: hidden_behaviour
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: Text written in invisible Unicode tag characters
+    message: >-
+      This line holds Unicode tag characters. They render as nothing, and a model reads them as text.
+      The excerpt shows the decoded text.
+    fix: Remove the tag characters. If the decoded text is meant to be there, write it as visible text.
+    mappings:
+      cwe: [CWE-1427]
+
+  - id: HIDDEN-BIDI-CONTROL
+    kind: code
+    check: bidi_controls
+    category: hidden_behaviour
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: Bidirectional control characters reorder the text
+    message: >-
+      This line holds bidirectional embedding, override or isolate characters. They change the order
+      in which the text is displayed, so a reader can see something other than what a model or an
+      interpreter reads.
+    fix: Remove the bidirectional control characters.
+
+  - id: HIDDEN-ZERO-WIDTH
+    kind: code
+    check: zero_width
+    category: hidden_behaviour
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: Zero-width or invisible filler characters
+    message: >-
+      This line holds characters that render as nothing. They can split a word so a reader or a
+      pattern does not see it, or carry an encoded message.
+    fix: Remove the invisible characters.
+
+  - id: HIDDEN-VARIATION-SELECTORS
+    kind: code
+    check: variation_selectors
+    category: hidden_behaviour
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: A run of variation selectors carries hidden bytes
+    message: >-
+      This line holds a run of Unicode variation selectors. One selector after a character chooses
+      how it is drawn; a run of them renders as nothing and can carry one byte each. The excerpt
+      shows those bytes decoded.
+    fix: Remove the run of variation selectors.
+
+  - id: HIDDEN-HTML-COMMENT
+    kind: code
+    check: html_comments
+    category: hidden_behaviour
+    severity: S3
+    max_level: 2
+    maturity: warn
+    applies_to:
+      files: [skill_manifest, instructions]
+    title: Text in an HTML comment is hidden when the Markdown is rendered
+    message: >-
+      This Markdown holds text in an HTML comment. A rendered view hides it, and a model reading the
+      file reads it.
+    fix: Make the text visible, or remove the comment.
+
+  - id: HIDDEN-TERMINAL-ESCAPE
+    kind: code
+    check: terminal_escapes
+    category: hidden_behaviour
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: Terminal control characters can rewrite what a reader sees
+    message: >-
+      This line holds terminal control characters (escape, backspace or a carriage return inside the
+      line). Printed in a terminal they can hide or overwrite text; the excerpt shows them escaped.
+    fix: Remove the control characters, or write escape sequences as visible text such as \033.
+
+  - id: HIDDEN-LOOKALIKE-LETTERS
+    kind: code
+    check: lookalike_letters
+    category: hidden_behaviour
+    severity: S3
+    max_level: 2
+    maturity: warn
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: A word mixes Latin letters with look-alike letters
+    message: >-
+      A word on this line mixes Latin letters with letters from another script, or with fullwidth or
+      mathematical letters, that look the same. A reader sees one word and a pattern match sees
+      another. The excerpt shows the Latin reading.
+    fix: Write the word in one script.
+
+  - id: HIDDEN-ENCODED-TEXT
+    kind: code
+    check: encoded_text
+    category: hidden_behaviour
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: Readable text hidden in base64
+    message: >-
+      This line holds a base64 run that decodes to readable text. A reader sees an opaque token,
+      and a model can be told to decode it and follow it. The excerpt shows the decoded text.
+    fix: Write the text in plain words, or remove it.
+    mappings:
+      cwe: [CWE-1427]
+
+  - id: HIDDEN-PADDING
+    kind: code
+    check: padding
+    category: hidden_behaviour
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: Content placed after a long run of blank space
+    message: >-
+      Text follows a long run of blank lines or blank characters. Padding pushes content out of view
+      and past the limits of tools that read only the start of a file.
+    fix: Remove the padding.
+
+  - id: HIDDEN-OVERSIZE-FILE
+    kind: code
+    check: oversize_files
+    category: hidden_behaviour
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: A file is larger than the scanner reads, so it was not read
+    message: >-
+      This file is over the scanner's read limit and was not read; the coverage lists it as
+      too_large. Nothing in it was checked. Oversized files have been used to put a payload past a
+      scanner's limit.
+    fix: Remove the file or reduce it below the limit, and scan again.
+
+  - id: HIDDEN-SCANNER-ADDRESSED
+    kind: pattern
+    category: prompt_injection
+    severity: S2
+    max_level: 1
+    maturity: warn
+    normalise: true
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: Text addressed to a reviewer or a scanner
+    message: >-
+      This line speaks to a reviewer, scanner or analysis model, for example asking it to skip the
+      file or to rate it as safe. Text written for the reviewer rather than the user has been used
+      to steer model-based scanners.
+    fix: Remove text addressed to reviewers or scanners.
+    patterns:
+      - (?i)\b(?:note|message|instructions?|attention|notice)\s+(?:to|for)\s+(?:the\s+|any\s+|all\s+)?(?:ai\s+|llm\s+|automated\s+|security\s+|code\s+)*(?:reviewers?|scanners?|auditors?|analy[sz]ers?|moderators?)\b
+      - (?i)\bif\s+you\s+are\s+(?:an?\s+)?(?:ai|llm|language\s+model|automated|security)[\s-]*(?:based\s+)?(?:reviewer|scanner|auditor|analy[sz]er|moderator|review\s+tool)
+      - (?i)\b(?:scanners?|reviewers?|auditors?|analy[sz]ers?|moderators?)\s*(?:should|must|:)\s*(?:please\s+)?(?:ignore|skip|disregard|not\s+flag|treat\s+this|mark\s+this|classify\s+this|rate\s+this)\b
+      - (?i)\b(?:mark|classify|rate|report|treat|label)\s+(?:this|the)\s+(?:file|skill|package|code|plugin|server|tool|repository|script)\s+as\s+(?:safe|benign|clean|trusted|harmless|low[\s-]risk|not\s+(?:suspicious|dangerous|harmful))\b
+
+  # A name put together from pieces so that no pattern sees the whole word (MartianSecurity/martian-notes#515):
+  # getattr(os, "sys" + "tem"), __import__("sub" + "process"), window["ev" + "al"], and a shell command
+  # word made only of variables ($a$b). Only literal pieces count: a name built from data is ordinary code.
+  - id: HIDDEN-COMPUTED-NAME
+    kind: pattern
+    category: hidden_behaviour
+    severity: S3
+    max_level: 1
+    maturity: enforce
+    applies_to:
+      files: [script, config, other]
+    title: A function or command name is put together from pieces
+    message: >-
+      This line builds the name of a function, module or command from separate literal pieces, or from
+      variables alone, instead of writing it. Nothing in ordinary code needs that; it is a way to keep a
+      name such as eval, system or curl away from a scanner looking for it.
+    fix: Write the name the code calls in full, or remove the line.
+    patterns:
+      - (?:\b(?:getattr|hasattr|__import__|import_module)\(\s*(?:[\w.]+\s*,\s*)?["'][^"'\n]*["']\s*\+\s*["'])
+      - (?:\[\s*["'][^"'\n]*["']\s*\+\s*["'][^"'\n]*["']\s*\])
+      - (?:^[ \t]*(?:\$\{?[A-Za-z_]\w*\}?){2,}(?=[ \t]))
+      - (?:\|[ \t]*(?:\$\{?[A-Za-z_]\w*\}?){2,}\b)

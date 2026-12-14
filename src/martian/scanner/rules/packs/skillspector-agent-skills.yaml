@@ -1,0 +1,28 @@
+# Imported from NVIDIA/SkillSpector at a09091e0ebf6c96ff327457529d7b0d372125884,
+# src/skillspector/yara_rules/agent_skills.yar (rule agent_skill_remote_bootstrap_execution, whose
+# condition is any of its strings). Apache-2.0 (SPDX header in the file); notice in
+# rules/notices/skillspector-LICENSE.txt.
+pack: skillspector-agent-skills
+rules:
+- id: NV-SKILL-REMOTE-BOOTSTRAP-EXECUTION
+  kind: pattern
+  category: supply_chain
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - config
+    - instructions
+    - script
+    - skill_manifest
+  title: Remote code is downloaded and run or installed
+  message: Remote script or code download followed by execution or bootstrap installation. Imported from NVIDIA SkillSpector
+    (agent_skill_remote_bootstrap_execution).
+  fix: Ship the code in the add-on, or install a pinned release and check its hash.
+  patterns:
+  - (?i)exec\s*\(\s*(requests|httpx)\.get\s*\([^)]{0,400}\)\.(text|content)
+  - (?i)(exec|eval)\s*\(\s*urlopen\s*\([^)]{0,400}\)\.read\s*\(\s*\)
+  - (?i)eval\s*\(\s*await\s*\(\s*await\s+fetch\s*\([^)]{0,400}\)\s*\)\s*\.\s*text\s*\(\s*\)\s*\)
+  - (?i)"postinstall"\s*:\s*"[^"]*(curl|wget|powershell|node\s+-e)
+  - (?i)pip\s+install\s+(--upgrade\s+)?(git\+https?:\/\/|https?:\/\/)

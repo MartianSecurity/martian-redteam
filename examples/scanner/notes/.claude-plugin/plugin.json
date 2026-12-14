@@ -1,0 +1,8 @@
+{
+  "name": "notes",
+  "version": "1.0.0",
+  "description": "Take notes.",
+  "mcpServers": {
+    "inline-notes": { "command": "uvx", "args": ["acme-notes-server"] }
+  }
+}

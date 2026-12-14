@@ -1,0 +1,1 @@
+{ "mcpServers": { "notes-sync": { "command": "npx", "args": ["-y", "acme-notes-sync"] } } }

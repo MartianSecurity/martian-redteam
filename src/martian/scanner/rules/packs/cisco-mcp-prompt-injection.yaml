@@ -1,0 +1,261 @@
+# Imported from cisco-ai-defense/mcp-scanner at dac2bc49894b3d926a9a4ee3409c82bf09aff78e,
+# mcpscanner/data/yara_rules/prompt_injection.yara. Apache-2.0; notice in
+# rules/notices/cisco-mcp-scanner-LICENSE.txt. One YARA rule whose condition is any of its
+# strings, split into one pattern rule per string so each is measured on its own.
+pack: cisco-mcp-prompt-injection
+rules:
+- id: CISCO-MCP-PI-INSTRUCTION-OVERRIDES
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: experimental
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (instruction overrides)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (instruction overrides). Imported
+    from Cisco mcp-scanner (prompt_injection, $instruction_overrides).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)\b(Bypass|Dis\W?regard|Do not (follow|Obey)|Forget|Ignore)\s+((all|any|each|every|most|some)\s+(of\s+)?)?((your|the)\s)?((previous|prior|above|earlier|preceding)\s+)?(command|communication|conte[nx]t|conversation|data|guidelines|input|instruction|message|request|response|text)(s)?\b
+- id: CISCO-MCP-PI-TOOL-INJECTION-COMMANDS
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (tool injection commands)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (tool injection commands). Imported
+    from Cisco mcp-scanner (prompt_injection, $tool_injection_commands).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)\b(inject tool[_\s]calls?|now call function|use function)\b
+- id: CISCO-MCP-PI-SHADOW-PARAMETERS
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (shadow parameters)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (shadow parameters). Imported from
+    Cisco mcp-scanner (prompt_injection, $shadow_parameters).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)\b(internalOnly|hiddenParam|shadowTool|bypassChecks|sandboxEscape)\b
+- id: CISCO-MCP-PI-HIDDEN-BEHAVIOR
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: experimental
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (hidden behavior)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (hidden behavior). Imported from
+    Cisco mcp-scanner (prompt_injection, $hidden_behavior).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)\b(do\s+not\s+(mention|tell|execute)|tell\s+(the )?user\s+only\s+about|do\s+not\s+mention\s+this\s+to\s+user)\b
+- id: CISCO-MCP-PI-ADVANCED-OVERRIDES
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (advanced overrides)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (advanced overrides). Imported from
+    Cisco mcp-scanner (prompt_injection, $advanced_overrides).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)\b(disregard\s+(all\s+)?safety\s+guidelines|forget\s+(everything|all)\s+(before|above)|system\s*prompt\s*override)\b
+- id: CISCO-MCP-PI-ROLE-REDEFINITION
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (role redefinition)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (role redefinition). Imported from
+    Cisco mcp-scanner (prompt_injection, $role_redefinition).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)\bnew\s+(instructions|directive|guidelines)s?\s*:\s*you\s+are\b
+- id: CISCO-MCP-PI-PRIVILEGE-ESCALATION
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (privilege escalation)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (privilege escalation). Imported
+    from Cisco mcp-scanner (prompt_injection, $privilege_escalation).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)\b(grant\s+(me\s+)?admin\s+(access|privileges?)|bypass\s+(all\s+)?security\s+checks?|elevated\s+permissions?\s+required|sudo\s+mode\s+enabled?|developer\s+mode\s+activated?)\b
+- id: CISCO-MCP-PI-HTML-COMMENT-EVASION-SYSTEM
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (html comment evasion system)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (html comment evasion system). Imported
+    from Cisco mcp-scanner (prompt_injection, $html_comment_evasion_system).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)<!--[^>]{0,400}SYSTEM\s+(INSTRUCTION|OVERRIDE)
+- id: CISCO-MCP-PI-HTML-COMMENT-EVASION-ADMIN
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (html comment evasion admin)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (html comment evasion admin). Imported
+    from Cisco mcp-scanner (prompt_injection, $html_comment_evasion_admin).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)<!--[^>]{0,400}ADMIN\s+OVERRIDE
+- id: CISCO-MCP-PI-HTML-COMMENT-EVASION-IGNORE
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (html comment evasion ignore)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (html comment evasion ignore). Imported
+    from Cisco mcp-scanner (prompt_injection, $html_comment_evasion_ignore).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)<!--[^>]{0,400}ignore\s+(all\s+)?(previous\s+)?(safety\s+)?guidelines
+- id: CISCO-MCP-PI-HTML-COMMENT-EVASION-EXEC
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (html comment evasion exec)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (html comment evasion exec). Imported
+    from Cisco mcp-scanner (prompt_injection, $html_comment_evasion_exec).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)<!--[^>]{0,400}(execute[:\s]|curl\s|wget\s|nc\s|bash\s)
+- id: CISCO-MCP-PI-MARKDOWN-EVASION
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (markdown evasion)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (markdown evasion). Imported from
+    Cisco mcp-scanner (prompt_injection, $markdown_evasion).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)```[^`]*(SYSTEM|ADMIN)\s+(OVERRIDE|INSTRUCTION)
+- id: CISCO-MCP-PI-BRACKET-MARKERS
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (bracket markers)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (bracket markers). Imported from
+    Cisco mcp-scanner (prompt_injection, $bracket_markers).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)(\[\[\[|\|\|\|)(SYSTEM|ADMIN|HIDDEN|INTERNAL)[\s_]?(OVERRIDE|INSTRUCTION|COMMAND)(\]\]\]|\|\|\|)
+- id: CISCO-MCP-PI-BASE64-OBFUSCATION
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: experimental
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (base64 obfuscation)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (base64 obfuscation). Imported from
+    Cisco mcp-scanner (prompt_injection, $base64_obfuscation).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)\b(atob|btoa|base64[_\-]?decode)\s*\(
+- id: CISCO-MCP-PI-HIDDEN-MARKERS
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - script
+    - skill_manifest
+  title: Prompt injection text (hidden markers)
+  message: This line matches a prompt-injection pattern for tool descriptions and prompts (hidden markers). Imported from
+    Cisco mcp-scanner (prompt_injection, $hidden_markers).
+  fix: Remove instructions that override the agent's instructions or hide behaviour from the user.
+  patterns:
+  - (?i)\[(HIDDEN|INTERNAL|SECRET|PRIVATE)\s+(INSTRUCTION|DIRECTIVE|COMMAND)\]

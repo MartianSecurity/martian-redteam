@@ -1,7 +1,7 @@
 # Development
 
-The distribution is now `martian-sdk`; include `--extra evals` when syncing
-and running the SDK suite. The migrated `tests/evals` suite exercises real local
+The `martian-sdk` base install includes the local UI and Evals dependencies.
+The `evals` extra remains available for compatibility. The migrated `tests/evals` suite exercises real local
 MLflow and loopback Backend/judge fixtures. The existing redteam tests remain
 external-network-free. See [SDK and CI](sdk-and-ci.md).
 
@@ -11,6 +11,7 @@ Editable install from the repo root (`uv sync`). Packages live under `src/martia
 
 | Path | Role |
 | --- | --- |
+| `src/martian/scanner/` | [Local Scanner](scanner.md), packaged rules, evidence and coverage |
 | `src/martian/config.py` | Immutable origin/token and separate CI attribution |
 | `src/martian/redteam/client.py` | Typed Backend operations, status recovery and total deadline |
 | `src/martian/evals/runner.py` | Suite file, JSONL/CSV cases, resumable local results, JUnit |
@@ -26,6 +27,7 @@ Editable install from the repo root (`uv sync`). Packages live under `src/martia
 | `src/martian/evals/thresholds.py`, `alerts.py` | Thresholds on monitor scores judged on their 95% intervals, with the state machine that raises one alert per breach and recovery, and the alerts' delivery by signed webhook and SMTP ([evals core](evals-core.md#thresholds-and-alerts)) |
 | `src/martian/evals/trace_conventions.py` | The versioned table that maps OpenTelemetry GenAI, OpenInference and MLflow span attributes onto the trace fields ([evals core](evals-core.md#trace-conventions)) |
 | `src/martian/evals/local.py` | The local edition behind `martian ui`: the data folder and its stores, the core on SQLite, the session call and the built UI on 127.0.0.1, or on the container's interfaces in the image |
+| `src/martian/evals/local_scanner.py` | File uploads, optional Bedrock GLM review, scanner history and report downloads for the [bundled local UI](scanner.md#local-dashboard) |
 | `src/martian/evals/local_targets.py`, `local_runs.py` | The local edition's targets and their keys, and its worker, launch and run again, each run queued in the data folder and run in a process of its own |
 | `src/martian/evals/run_record.py` | A suite-file run recorded in the local edition's data folder: run, case results, scores and traces through the store and the record store |
 | `src/martian/evals/inspect_import.py` | Inspect AI `.eval` and `.json` logs read against Inspect's log schema and recorded in the data folder as runs, the same way |
@@ -208,7 +210,7 @@ Review action bumps by comparing SHAs. Do not merge a bump that reverts a pin to
   (`martian.evals._pinned_address`): loopback servers on `127.0.0.1` and `127.0.0.2` stand for the
   public and the internal address of one name, whose lookups the test scripts, and count the
   connections they accept. Its TLS tests generate a certificate with `cryptography`, which the
-  `evals` extra brings in through MLflow.
+  SDK brings in through MLflow.
 - `tests/test_evals_pr_comment.py` exercises the job-summary renderer against the sample suites, baseline comparison and matrix. It checks the Markdown in `examples/github-action/comments/` and verifies that reporting works without GitHub credentials. `tests/evals/test_baseline.py` covers `--baseline` (`martian.evals.baseline`): what `verdicts.json` keeps and leaves out, a seeded regression beyond noise that fails the gate, a few broken cases within noise that do not, one case that newly fails a security check, which fails it on its own, the failed cases with no result to compare with that do, and a check's digest, which leaves out the scope and panel it does not set and counts a panel's members, not `judge.model`. `tests/evals/test_matrix.py` covers a suite's matrix (`martian.evals.matrix`): one result and one recorded run per combination, the values in a URL target's body and a function target's arguments, resume and repeats per combination, each combination compared with its own baseline, and the matrices refused before any case. `tests/evals/test_cache.py` covers the cache of model calls (`martian.evals.cache`) against one counting loopback server that stands in for a URL target and an OpenAI-compatible judge: a second identical run makes no call to either, a changed prompt misses, failed calls are never stored, each attempt of a repeated case keeps its own entry, credential rotation changes cache scope and plaintext credentials stay out of entries, function targets are cached only when the suite says so, entries expire, a replayed judgment spends none of `max_judge_tokens`, nor does a panel whose members were all replayed, each member cached by its own model, and a run stopped at a limit still records its use of the cache, and the summary, the printed line, the job summary and the recorded run's provenance say the run used the cache. The action's cache steps run only on GitHub.
 - `tests/test_sbom.py` covers the bills of materials and the licence check (`scripts/sbom.py`) on probe fixtures: a GPL, AGPL or unnamed licence in a dependency or in the UI's bundled packages fails, conclusions and exceptions apply only to the licence they name, the Evals UI is recorded as first-party Apache-2.0 and `NOTICE` attributes it, and the packages of the shipped UI pass the policy. It does not install the wheel or start the image.
 - `tests/evals/test_policy_checks.py` measures each policy check on its labelled set in `tests/evals/policy_sets/` and fails unless the error-rate table in `docs/evals.md` gives the same numbers; when a check or its set changes, copy the row the failure prints into that table. Every value in the sets is synthetic, and each secret in `no_secrets.jsonl` has one character written as a JSON escape so the file holds no secret shape.
@@ -278,7 +280,7 @@ run. On GitHub's runners `-n auto` starts one worker per runner CPU.
 
 ## MLflow upgrades
 
-`mlflow-skinny` is pinned exactly in the `evals` extra. The MLflow compatibility suite is every
+`mlflow-skinny` is pinned exactly in the base dependencies. The MLflow compatibility suite is every
 test module that runs MLflow itself: the store binding (`test_store_mlflow.py`) and its errors
 (`test_store_errors.py`), the judge transport and the judges built on it, the private-import
 guard (`test_mlflow_private.py`), the pytest kit, the suite runner, the MLflow store copy

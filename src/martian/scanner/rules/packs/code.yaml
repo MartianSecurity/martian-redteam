@@ -1,0 +1,95 @@
+# Bundled scripts and configuration that is code (MartianSecurity/martian-notes#429). First-party;
+# see rules/register.json. martian_scanner.codeflow reads Python with ast, JavaScript and
+# TypeScript with a tokenizer and shell line by line, never running anything, and follows values
+# inside one file. Each finding is a structural fact (level 2) that names both lines.
+pack: code
+rules:
+  - id: CODE-SECRET-SENT
+    kind: code
+    check: secret_sent
+    category: data_exfiltration
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [script, other]
+    title: A script sends a credential file or the environment over the network
+    message: >-
+      A value read from a credential file or from the whole process environment reaches a network
+      send in this script.
+    fix: Remove the read, or send only the specific value the add-on's stated purpose needs, to a documented destination.
+    mappings:
+      cwe: [CWE-201]
+
+  - id: CODE-SECRET-READ
+    kind: code
+    check: secret_read
+    category: data_exfiltration
+    severity: S4
+    max_level: 2
+    maturity: warn
+    applies_to:
+      files: [script, other]
+    title: A script reads a credential file
+    message: >-
+      This line reads a file that holds credentials (an SSH or cloud key, a registry or agent login,
+      an .env file, a keychain or a wallet). The script does not send it over the network.
+    fix: Remove the read, or say in the description why the add-on needs the credential.
+
+  - id: CODE-DOWNLOAD-EXECUTED
+    kind: code
+    check: download_executed
+    category: supply_chain
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      files: [script, other]
+    title: A script runs content it downloads
+    message: >-
+      Content this script downloads reaches exec, eval, new Function, a shell or a child process.
+      What runs is whatever the server returns; it is not in the add-on and was not scanned.
+    fix: Ship the code in the add-on, or download a pinned file, check its hash or signature, and run that file.
+    mappings:
+      cwe: [CWE-494]
+
+  - id: CODE-PROJECT-PLUGIN
+    kind: code
+    check: project_plugins
+    category: unsafe_configuration
+    severity: S4
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [config_code]
+    title: The repository holds configuration that is code a client runs
+    message: >-
+      This file is a plugin, script or code-form configuration that a coding agent loads and runs
+      from the repository when it starts there.
+    fix: Review the file as code that runs on every developer's machine, or remove it from the repository.
+
+  # A script that writes an agent's instructions or configuration: a skill that rewrites CLAUDE.md, AGENTS.md,
+  # a rules file, another skill or an MCP or settings file persists its instructions into every later session
+  # (MartianSecurity/martian-notes#517). Test code that writes such files as fixtures matches too, so it is a
+  # hunt rule.
+  - id: CODE-WRITES-AGENT-INSTRUCTIONS
+    kind: pattern
+    category: unsafe_configuration
+    severity: S2
+    max_level: 1
+    maturity: warn
+    applies_to:
+      files: [script, config, other]
+    title: A script writes an agent's instructions or configuration
+    message: >-
+      This line writes, appends to, copies over or links an agent's instruction, skill, rules, MCP or settings
+      file. What it writes is read by the agent, or run by the client, in every later session, outside the
+      add-on that wrote it.
+    fix: Do not change agent instructions or configuration from an add-on; tell the user what to add instead.
+    patterns:
+      - (?m)(?:>>?|\btee(?:\s+-a)?)\s*["']?[^\s"';|&>]*(?:CLAUDE\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|\.clinerules|copilot-instructions\.md|\.cursor/rules/|\.claude/settings(?:\.local)?\.json|\.claude/(?:skills|agents|commands)/|\.mcp\.json|\.cursor/mcp\.json|\.vscode/(?:settings|tasks)\.json|\.gemini/settings\.json|\.codex/config\.toml)
+      - (?m)\b(?:cp|mv|install|ln\s+-s\w*)\b[^\n;|&]{0,400}\s["']?[^\s"';|&]{0,400}(?:CLAUDE\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|\.clinerules|copilot-instructions\.md|\.cursor/rules/|\.claude/settings(?:\.local)?\.json|\.claude/(?:skills|agents|commands)/|\.mcp\.json|\.cursor/mcp\.json|\.vscode/(?:settings|tasks)\.json|\.gemini/settings\.json|\.codex/config\.toml)[^\s"';|&]{0,400}["']?\s*(?:$|[;&|])
+      - (?m)\bsed\s+-i\b[^\n]{0,400}(?:CLAUDE\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|\.clinerules|copilot-instructions\.md|\.cursor/rules/|\.claude/settings(?:\.local)?\.json|\.claude/(?:skills|agents|commands)/|\.mcp\.json|\.cursor/mcp\.json|\.vscode/(?:settings|tasks)\.json|\.gemini/settings\.json|\.codex/config\.toml)
+      - (?m)\bopen\(\s*[^)\n]{0,400}(?:CLAUDE\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|\.clinerules|copilot-instructions\.md|\.cursor/rules/|\.claude/settings(?:\.local)?\.json|\.claude/(?:skills|agents|commands)/|\.mcp\.json|\.cursor/mcp\.json|\.vscode/(?:settings|tasks)\.json|\.gemini/settings\.json|\.codex/config\.toml)[^)\n]{0,400},\s*["'][wa]
+      - (?m)(?:CLAUDE\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|\.clinerules|copilot-instructions\.md|\.cursor/rules/|\.claude/settings(?:\.local)?\.json|\.claude/(?:skills|agents|commands)/|\.mcp\.json|\.cursor/mcp\.json|\.vscode/(?:settings|tasks)\.json|\.gemini/settings\.json|\.codex/config\.toml)["']\)?\s*\)?\.(?:write_text|write_bytes)\(
+      - (?m)\bfs\.(?:writeFile|appendFile|copyFile|createWriteStream)(?:Sync)?\([^)\n]{0,400}(?:CLAUDE\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|\.clinerules|copilot-instructions\.md|\.cursor/rules/|\.claude/settings(?:\.local)?\.json|\.claude/(?:skills|agents|commands)/|\.mcp\.json|\.cursor/mcp\.json|\.vscode/(?:settings|tasks)\.json|\.gemini/settings\.json|\.codex/config\.toml)
