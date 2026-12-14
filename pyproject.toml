@@ -39,7 +39,7 @@ martian = "martian.cli:app"
 martian-redteam = "martian_redteam.cli:app"
 
 [project.optional-dependencies]
-mcp = ["mcp>=2.1.1,<3", "httpx2>=2.12,<3", "jsonschema>=4.23,<5", "referencing>=0.36,<1"]
+mcp = ["mcp>=2.1.1,<3", "httpx2>=2.18.1,<3", "jsonschema>=4.23,<5", "referencing>=0.36,<1"]
 # Kept for existing installs and automation. The UI and runner are included by default.
 evals = []
 postgres = ["psycopg[binary]>=3.2"]
