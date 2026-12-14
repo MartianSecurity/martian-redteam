@@ -95,8 +95,30 @@ class MartianConfig:
         return RedactionPolicy.from_secrets(self.token)
 
 
+_PRINTABLE_REF = re.compile(r"[\x20-\x7e]{1,255}")
+
+
+def _repository_of(remote: str) -> str:
+    """``owner/name`` of a git remote, as GitHub Actions names a repository: the remote's path
+    without ``.git``. Its scheme, host and any user name or token in it are left out. Empty when
+    there is no remote or the path is longer than the CI API takes."""
+    remote = remote.strip()
+    if "://" in remote:
+        try:
+            path = urlsplit(remote).path
+        except ValueError:
+            return ""
+    elif ":" in remote and not remote.startswith("/"):  # git@host:owner/name.git
+        path = remote.split(":", 1)[1]
+    else:
+        path = remote
+    path = path.strip("/").removesuffix(".git")
+    return path if len(path) <= 200 else ""
+
+
 def git_sha() -> str:
-    for name in ("MARTIAN_EVALS_GIT_SHA", "GITHUB_SHA"):
+    # GIT_COMMIT is what Jenkins' git checkout sets; its agents often have no git executable.
+    for name in ("MARTIAN_EVALS_GIT_SHA", "GITHUB_SHA", "GIT_COMMIT"):
         if value := os.environ.get(name, "").strip():
             return value
     try:
@@ -127,6 +149,10 @@ class CiContext:
 
     @classmethod
     def from_env(cls) -> CiContext:
+        """The build a run is attributed to, from GitHub Actions' variables, or from Jenkins' when
+        the build is a Jenkins one."""
+        if "GITHUB_REPOSITORY" not in os.environ and os.environ.get("JENKINS_URL"):
+            return cls._from_jenkins()
         repo, run_id = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_RUN_ID", "")
         server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
         return cls(
@@ -135,4 +161,20 @@ class CiContext:
             repo=repo,
             ref=os.environ.get("GITHUB_REF", "")[:255],
             run_url=f"{server}/{repo}/actions/runs/{run_id}" if repo and run_id else "",
+        )
+
+    @classmethod
+    def _from_jenkins(cls) -> CiContext:
+        """Jenkins' own variables: ``GIT_URL`` and ``GIT_BRANCH`` from its git checkout
+        (``BRANCH_NAME`` in a multibranch job) and ``BUILD_URL``. Each is sent only in the form
+        the CI API accepts: the repository without its host and credentials, a ref of printable
+        ASCII, and a build link over https."""
+        ref = os.environ.get("GIT_BRANCH") or os.environ.get("BRANCH_NAME", "")
+        build = os.environ.get("BUILD_URL", "")
+        return cls(
+            agent_id=os.environ.get("MARTIAN_AGENT_ID", ""),
+            git_sha=git_sha(),
+            repo=_repository_of(os.environ.get("GIT_URL", "")),
+            ref=ref if _PRINTABLE_REF.fullmatch(ref) else "",
+            run_url=build if build.startswith("https://") and len(build) <= 500 else "",
         )

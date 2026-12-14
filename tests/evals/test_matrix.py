@@ -99,8 +99,9 @@ def test_one_suite_file_runs_every_combination_and_records_each_as_its_own_run(t
         folder = tmp_path / "out" / entry["folder"]
         assert {path.name for path in folder.iterdir()} >= {"results.jsonl", "summary.json", "junit.xml"}
         assert json.loads((folder / "summary.json").read_text(encoding="utf-8")) == summary
-        # Each combination is its own testsuite in its own junit.xml.
-        assert ET.parse(folder / "junit.xml").getroot().get("name") == f"evals[{entry['id']}]"
+        # Each combination is its own testsuite in its own junit.xml, named after the suite file's
+        # folder and name (the file is outside the working folder) and the combination.
+        assert ET.parse(folder / "junit.xml").getroot().get("name") == f"suite.evals[{entry['id']}]"
         assert f"{entry['id']} " in result.output and rate_text(count / 6, wilson(count, 6)) in result.output
     assert "4 combinations of model and prompt, 6 cases each" in result.output
 

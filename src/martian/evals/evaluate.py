@@ -9,7 +9,7 @@ import mlflow
 import mlflow.genai
 from mlflow.genai.scorers import Scorer
 
-from martian.evals._mlflow import EvaluationResult
+from martian.evals._mlflow import EvaluationResult, plain_evaluation_summary
 from martian.evals.runner import DEFAULT_TARGET_TIMEOUT_SECONDS, _function_target
 from martian.evals.state import STATE
 
@@ -70,7 +70,8 @@ def _run(
         predict_fn = mlflow.trace(_function_target(predict_fn, target_timeout_seconds))
     elif predict_fn is not None and not getattr(predict_fn, "__mlflow_traced__", False):
         predict_fn = mlflow.trace(predict_fn)
-    result = mlflow.genai.evaluate(data=data, scorers=list(scorers), predict_fn=predict_fn, model_id=model_id)
+    with plain_evaluation_summary():
+        result = mlflow.genai.evaluate(data=data, scorers=list(scorers), predict_fn=predict_fn, model_id=model_id)
     if getattr(result, "result_df", None) is None:
         raise EvaluationError(
             "the evaluation recorded no per-row results. Check that the local MLflow store is writable "

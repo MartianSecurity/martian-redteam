@@ -347,10 +347,10 @@ def _run_suite(
     import time
 
     importing = time.monotonic()
-    from rich.console import Console
     from rich.table import Table
     from rich.text import Text
 
+    from martian._console import make_console
     from martian.config import ConfigError
     from martian.evals.evaluate import EvaluationError
     from martian.evals.local import data_folder
@@ -358,7 +358,7 @@ def _run_suite(
     from martian.evals.stats import rate_text
 
     imported = time.monotonic() - importing
-    console = Console()
+    console = make_console()
     try:
         summary = run_suite(
             path,
@@ -710,13 +710,13 @@ def audit_evals(
     if importlib.util.find_spec("mlflow") is None:
         typer.echo("Auditing a suite needs martian-sdk[evals].", err=True)
         raise typer.Exit(code=2)
-    from rich.console import Console
     from rich.table import Table
 
+    from martian._console import make_console
     from martian.config import ConfigError
     from martian.evals.audit import audit_suite
 
-    console = Console()
+    console = make_console()
     try:
         audit = audit_suite(suite_file, run_judges=run_judges, limit=limit, output=output, progress=console.print)
     except (ConfigError, ValueError) as error:
@@ -802,13 +802,13 @@ def inspect_cheating(
     if importlib.util.find_spec("mlflow") is None:
         typer.echo("Inspecting a run needs martian-sdk[evals].", err=True)
         raise typer.Exit(code=2)
-    from rich.console import Console
     from rich.table import Table
 
+    from martian._console import make_console
     from martian.config import ConfigError
     from martian.evals.cheating import inspect_suite_run, judge_transcripts, unflagged, write_report
 
-    console = Console()
+    console = make_console()
 
     def say(text: str) -> None:
         console.print(text, markup=False, highlight=False, soft_wrap=True)
@@ -1418,8 +1418,7 @@ def check_fidelity(
     if importlib.util.find_spec("mlflow") is None:
         typer.echo("The fidelity report needs martian-sdk[evals].", err=True)
         raise typer.Exit(code=2)
-    from rich.console import Console
-
+    from martian._console import make_console
     from martian.config import ConfigError
     from martian.evals import fidelity
     from martian.evals.local import data_folder
@@ -1442,7 +1441,7 @@ def check_fidelity(
     except (ConfigError, OSError) as error:
         typer.echo(f"The fidelity report failed: {error}", err=True)
         raise typer.Exit(code=2) from None
-    console = Console()
+    console = make_console()
     for each in report["reports"]:
         _print_fidelity(console, each, source, fidelity.VERSION)
     console.print(f"Wrote the fidelity report to {written}.", markup=False, highlight=False, soft_wrap=True)

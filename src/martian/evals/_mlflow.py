@@ -15,10 +15,14 @@ tracing needs itself; they are listed here too, and the guard allows them in tha
 
 from __future__ import annotations
 
+import io
 import json
 import math
-from collections.abc import Mapping
-from contextlib import AbstractContextManager
+import re
+import sys
+import threading
+from collections.abc import Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager, redirect_stdout
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -27,6 +31,7 @@ from mlflow.entities import Trace as MlflowTrace
 from mlflow.entities import TraceData
 from mlflow.exceptions import MlflowException
 from mlflow.gateway.constants import MLFLOW_GATEWAY_CALLER_HEADER, GatewayCaller
+from mlflow.genai.evaluation import base as _evaluation
 from mlflow.genai.evaluation.entities import EvaluationResult
 from mlflow.genai.judges.adapters.gateway_adapter import GatewayAdapter
 from mlflow.genai.judges.adapters.gateway_adapter import _build_request as build_chat_request
@@ -74,6 +79,7 @@ if TYPE_CHECKING:
 
 PRIVATE_DEPENDENCIES: tuple[tuple[str, str], ...] = (
     ("mlflow", "__version__"),
+    ("mlflow.genai.evaluation", "base.display_evaluation_output"),
     ("mlflow.genai", "scorers"),
     ("mlflow.entities", "Trace"),  # public, imported here to build a trace from its artifact file
     ("mlflow.entities", "TraceData.from_dict"),
@@ -162,6 +168,42 @@ previews to. Postgres enforces it; SQLite does not."""
 
 
 MLFLOW_VERSION = mlflow.__version__
+
+_COLOUR_CODE = re.compile(r"\x1b\[[0-9;]*m")
+_SUMMARY = "display_evaluation_output"  # the name MLflow's evaluation calls it by, in its own module
+_summary_lock = threading.Lock()
+_summary_users = 0
+_summary_original: Any = None
+
+
+def _plain_summary(run_id: str) -> None:
+    if sys.stdout.isatty():
+        _summary_original(run_id)
+        return
+    written = io.StringIO()
+    with redirect_stdout(written):
+        _summary_original(run_id)
+    sys.stdout.write(_COLOUR_CODE.sub("", written.getvalue()))
+
+
+@contextmanager
+def plain_evaluation_summary() -> Iterator[None]:
+    """MLflow ends an evaluation by writing a summary to stdout with terminal colour codes,
+    whatever stdout is. Within this context the codes are left out when stdout is not a terminal,
+    so a CI log or a file does not show them as text. The summary's words are unchanged."""
+    global _summary_users, _summary_original
+    with _summary_lock:
+        if _summary_users == 0:
+            _summary_original = getattr(_evaluation, _SUMMARY)
+            setattr(_evaluation, _SUMMARY, _plain_summary)
+        _summary_users += 1
+    try:
+        yield
+    finally:
+        with _summary_lock:
+            _summary_users -= 1
+            if _summary_users == 0:
+                setattr(_evaluation, _SUMMARY, _summary_original)
 
 
 def native_judge_class(name: str) -> type[Any]:

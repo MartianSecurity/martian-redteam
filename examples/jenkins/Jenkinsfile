@@ -1,0 +1,63 @@
+// Martian evals and red team in a Jenkins declarative pipeline.
+//
+// Both run in the build: nothing is sent to Martian. The agent needs Linux and
+// Python 3.12 or later; git is not needed. The JUnit plugin reads the results.
+// Guide: docs/gate-and-ci.md#jenkins
+//
+// Replace the paths with your own suite file and run file. The model key is a
+// "Secret text" credential; bind it only in jobs that build reviewed branches.
+pipeline {
+  agent any
+  options { timeout(time: 30, unit: 'MINUTES') }
+  environment {
+    // Run records stay in the workspace, not in the agent's home folder.
+    MARTIAN_EVALS_HOME = "${WORKSPACE}/.martian-evals"
+  }
+  stages {
+    stage('Install') {
+      steps {
+        // Pin the release you tested.
+        sh '''
+          python3 -m venv .venv
+          .venv/bin/pip install -q "martian-sdk[evals]==0.8.0"
+        '''
+      }
+    }
+    stage('Validate') {
+      steps {
+        // No key and no network call: a wrong file stops the build here, with exit code 2.
+        sh '''
+          .venv/bin/martian evals validate evals/evals.yaml
+          .venv/bin/martian redteam validate redteam.yaml
+        '''
+      }
+    }
+    stage('Evals') {
+      steps {
+        // Exit code 1 (a failed gate) fails this stage; catchError lets the red team stage run too.
+        catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+          withCredentials([string(credentialsId: 'judge-model-key', variable: 'OPENAI_API_KEY')]) {
+            sh '.venv/bin/martian evals run evals/evals.yaml --output results/evals'
+          }
+        }
+      }
+    }
+    stage('Red team') {
+      steps {
+        catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+          withCredentials([string(credentialsId: 'judge-model-key', variable: 'OPENAI_API_KEY')]) {
+            sh '.venv/bin/martian redteam run redteam.yaml -o results/redteam -f junit,html'
+          }
+        }
+      }
+    }
+  }
+  post {
+    always {
+      junit allowEmptyResults: true, testResults: 'results/**/junit.xml, results/**/redteam-junit.xml'
+      // Counts, verdicts and reports. results.jsonl and mlflow.db hold inputs and replies:
+      // add them only when that content may be kept with the build.
+      archiveArtifacts allowEmptyArchive: true, artifacts: 'results/**/summary.json, results/**/junit.xml, results/**/verdicts.json, results/redteam/redteam-report.*, results/redteam/redteam-junit.xml'
+    }
+  }
+}

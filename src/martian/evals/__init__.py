@@ -11,6 +11,11 @@ os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
 # The SDK owns its tracing setup; an agent-skill startup hint is unnecessary here.
 # An explicit application setting continues to take precedence.
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
+# MLflow imports GitPython to tag a run with its commit, which the SDK does not use. Without a git
+# executable, as on a slim CI image, that import fails and MLflow logs the failure three times for
+# each evaluation, GitPython's 19-line notice included. GitPython reads this setting when it is
+# first imported; an explicit setting continues to take precedence.
+os.environ.setdefault("GIT_PYTHON_REFRESH", "quiet")
 
 from martian.evals.checks import (
     contains,

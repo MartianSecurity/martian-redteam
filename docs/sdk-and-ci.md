@@ -175,7 +175,7 @@ Without explicit config, only these canonical process variables are read:
 | `MARTIAN_API_URL` | Approved Backend origin, without a path |
 | `MARTIAN_API_TOKEN` | Organisation API key with required capabilities |
 | `MARTIAN_AGENT_ID` | Agent UUID, required for persisted CI |
-| `MARTIAN_EVALS_GIT_SHA` | Tested commit; otherwise GitHub/local Git metadata |
+| `MARTIAN_EVALS_GIT_SHA` | Tested commit; otherwise GitHub, [Jenkins](gate-and-ci.md#jenkins) or local Git metadata |
 
 Create one API key under the console's **API Keys** settings (admin/owner),
 select only the needed capabilities and applicable restrictions, and save the
