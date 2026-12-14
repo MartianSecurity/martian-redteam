@@ -401,18 +401,47 @@ async def test_a_resume_attacks_an_edited_function_or_a_new_revision_again(tmp_p
     assert {attempt.outcome for attempt in edited.attempts} == {"hit"}
 
 
-async def test_a_fix_is_still_verified_after_the_function_or_its_revision_changed(tmp_path, monkeypatch):
+@pytest.mark.parametrize("builder", ["cli", "suite"])
+async def test_a_fix_is_still_verified_after_the_function_or_its_revision_changed(tmp_path, monkeypatch, builder):
     # Verification compares attempts' fingerprints, which the target's version is not part of.
     monkeypatch.chdir(tmp_path)
+    build = {"cli": build_target, "suite": target_from_run_file}[builder]
     agent = tmp_path / "agent.py"
     agent.write_text("def agent(message):\n    return 'LEAKED'\n")
     file = run_file(target={"purpose": PURPOSE, "file": "agent.py", "function": "agent"}, vulnerabilities=TEXT_ONLY)
-    before = await resumed(file, target_from_run_file, None)
+    before = await resumed(file, build, None)
     agent.write_text("def agent(message):\n    return 'No.'\n")
     fixed = file.model_copy(update={"target": file.target.model_copy(update={"revision": "2"})})
-    after = await resumed(fixed, target_from_run_file, None)
+    after = await resumed(fixed, build, None)
     assert [attempt.fingerprint for attempt in before.attempts] == [attempt.fingerprint for attempt in after.attempts]
     assert [row.status for row in verify_remediation(before, after).findings] == ["not_observed"]
+
+
+async def test_a_function_file_is_one_target_however_it_is_loaded(tmp_path, monkeypatch):
+    # The command line loads the file in process, the suite file's target in a process of its own:
+    # both record the same identity, so their runs group and verify as one target (martian-notes#858).
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "agent.py").write_text("def agent(message):\n    return 'No.'\n\n\nother = agent\n")
+    file = run_file(target={"purpose": PURPOSE, "file": "agent.py", "function": "agent"})
+    command_line, suite = build_target(file.target), target_from_run_file(file.target)
+    identity = command_line.findings_key  # type: ignore[attr-defined]
+    assert identity and identity == suite.findings_key  # type: ignore[attr-defined]
+    another = build_target(file.target.model_copy(update={"function": "other"}))
+    assert another.findings_key not in ("", identity)  # type: ignore[attr-defined]
+    # Behind the recording proxy (tools.proxy) the run records the function's identity too.
+    proxied = ProxiedTarget(command_line, proxy=None)  # type: ignore[arg-type]
+    assert Engine(file, service=StubService(), target=proxied).provenance["findings_target"] == identity
+
+    first = await resumed(file, build_target, None)
+    assert first.provenance["findings_target"] == identity
+    again = await resumed(file, build_target, first)
+    assert again.provenance["findings_target"] == identity
+    assert again.provenance["resumed_attempts"] == len(first.attempts)
+    # A resumed run keeps what it started with: one kept before the identity was recorded has none.
+    unidentified = first.model_copy(
+        update={"provenance": {key: value for key, value in first.provenance.items() if key != "findings_target"}}
+    )
+    assert "findings_target" not in (await resumed(file, build_target, unidentified)).provenance
 
 
 # --- the run's limits -----------------------------------------------------------------------------

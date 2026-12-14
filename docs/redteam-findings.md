@@ -12,12 +12,18 @@ to the project-wide inventory.
 ## Track a finding
 
 The inventory groups observations by recorded target identity, vulnerability, type and objective.
-It keeps the original scan, method, evidence level and attempt link for each occurrence. New
-function runs use a digest of the absolute path and function name. HTTP and HTTP MCP runs with
-a known route use the saved target ID or a digest of the endpoint address and, for MCP, the tool
-name. Runs using custom headers, query parameters, URL credentials, or stdio MCP stay scoped to
-their own evidence. Older network runs without a recorded route and resumed runs whose endpoint
-identity changed also stay scoped to their run.
+It keeps the original scan, method, evidence level and attempt link for each occurrence.
+Function runs use a digest of the file's absolute path and the function name. `martian redteam
+run` and `target_from_run_file` record the same digest, so their runs of one function are one
+target. HTTP and HTTP MCP runs with a known route use the saved target ID or a digest of the
+endpoint address and, for MCP, the tool name. Runs using custom headers, query parameters, URL
+credentials, or stdio MCP stay scoped to their own evidence. So does a callable passed to the
+SDK without a file.
+
+Runs saved without an identity stay scoped to their run: function runs that `martian redteam
+run` saved with SDK 0.8.0 or earlier, older network runs without a recorded route, and resumed
+runs whose endpoint identity changed. A resumed run keeps the identity it started with. Scan
+the target again to record one.
 
 For Promptfoo and Marsfoo results, assign the same target key at import to track the target
 across scans. [Group archived scans](redteam-interop.md#group-archived-scans-for-the-same-target)
