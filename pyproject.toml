@@ -17,7 +17,7 @@ classifiers = [
 ]
 dependencies = [
     "alembic>=1.13",
-    "fastapi>=0.115",
+    "fastapi>=0.167.0",
     "mlflow-skinny==3.18.0",
     "pandas>=2.2",
     "pytest>=8",
