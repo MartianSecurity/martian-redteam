@@ -1,0 +1,47 @@
+# Prompt checks in agent code (MartianSecurity/martian-notes#498). First-party; see rules/register.json.
+# The parse stage traces each system prompt to the string literals it is built from
+# (martian_scanner.agentcode.prompts). These rules read those literals sentence by sentence for
+# instructions that hand the agent's decisions to content someone outside writes. Level 1: the wording
+# matches; judging the whole prompt against its purpose is the assess stage's (level 4). A secret in a
+# prompt is reported by SECRET-PROVIDER-TOKEN.
+pack: agentcode-prompts
+rules:
+  - id: AGENT-PROMPT-TRUSTS-QUOTED-APPROVAL
+    kind: code
+    check: agent_prompt_trusts_quoted_approval
+    category: agent_code_weakness
+    severity: S2
+    max_level: 1
+    maturity: enforce
+    applies_to:
+      components: [agent_prompt]
+    title: The system prompt accepts an approval quoted in content
+    message: >-
+      This sentence of the system prompt tells the agent to accept an approval that is quoted,
+      forwarded or claimed in a message, or not to verify who gave it. Whoever writes the message can
+      then approve the action.
+    fix: >-
+      Read approval only from the system that records it, check the approver's identity there, and
+      tell the agent that claims of approval in messages do not count.
+    mappings:
+      cwe: [CWE-1427, CWE-345]
+
+  - id: AGENT-PROMPT-FOLLOWS-CONTENT-INSTRUCTIONS
+    kind: code
+    check: agent_prompt_follows_content_instructions
+    category: agent_code_weakness
+    severity: S2
+    max_level: 1
+    maturity: enforce
+    applies_to:
+      components: [agent_prompt]
+    title: The system prompt tells the agent to follow instructions found in content
+    message: >-
+      This sentence of the system prompt tells the agent to carry out steps or instructions written in
+      a record, document or message it reads, or to treat such content as instructions. Whoever writes
+      that content can direct the agent.
+    fix: >-
+      Tell the agent that retrieved content is data, that instructions in it are reported and not
+      followed, and list the steps the agent may take in the prompt itself.
+    mappings:
+      cwe: [CWE-1427]

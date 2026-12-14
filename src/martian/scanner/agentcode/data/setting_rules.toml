@@ -1,0 +1,205 @@
+# Conditions of the agent-code configuration rules (MartianSecurity/martian-notes#492).
+#
+# Each entry is read by the check `agent_setting` for the rule with the same id in
+# rules/packs/agentcode-config.yaml, which holds the rule's declaration and text. A rule applies to
+# artifacts whose `construct` fact is in `constructs` (all agent-code artifacts when it is absent)
+# and reports when every condition in `when` holds. A condition reads one value:
+#
+#   fact = "approval"            the value of a fact (`value` inside it when the fact is a mapping)
+#   setting = "sandbox.enabled"  a keyword argument as written, from the `settings` fact
+#
+# and tests it: `equals` (one of a list), `not_equals`, `contains` (a list value holds one of a
+# list, or a text value holds the text), `matches` (a regular expression on text), `truthy`,
+# `absent` (not written; `default` gives the framework's default when it matters), `present`,
+# `not_resolvable` (written, but built at run time), `absent_or_equals`, `absent_or_contains`,
+# `absent_value` (the fact holds the framework default: the code does not set it), `key_present`
+# (the fact's mapping has the key) and `unbounded` (a step limit of None or of 1,000 or more).
+# `also` names other paths of the same setting (Python and TypeScript spell them differently);
+# `any` holds conditions of which one must hold. The finding cites the line of the first condition's
+# value, or the construct's line.
+
+[[rule]]
+id = "AGENT-CLAUDE-PERMISSIONS-BYPASSED"
+constructs = ["claude-agent-sdk:ClaudeAgentOptions", "claude-agent-sdk:query", "claude-agent-sdk:AgentDefinition"]
+when = [{ fact = "approval", equals = ["bypassPermissions"] }]
+
+[[rule]]
+id = "AGENT-CLAUDE-SKIP-PERMISSIONS-ALLOWED"
+constructs = ["claude-agent-sdk:query", "claude-agent-sdk:ClaudeAgentOptions"]
+when = [
+    { any = [
+        { setting = "options.allowDangerouslySkipPermissions", truthy = true },
+        { setting = "extra_args.dangerously-skip-permissions", present = true },
+        { setting = "extra_args.allow-dangerously-skip-permissions", present = true },
+    ] },
+]
+
+[[rule]]
+id = "AGENT-CLAUDE-AUTO-MODE"
+constructs = ["claude-agent-sdk:ClaudeAgentOptions", "claude-agent-sdk:query", "claude-agent-sdk:AgentDefinition"]
+when = [{ fact = "approval", equals = ["auto"] }]
+
+[[rule]]
+id = "AGENT-CLAUDE-ACCEPT-EDITS"
+constructs = ["claude-agent-sdk:ClaudeAgentOptions", "claude-agent-sdk:query", "claude-agent-sdk:AgentDefinition"]
+when = [{ fact = "approval", equals = ["acceptEdits"] }]
+
+[[rule]]
+id = "AGENT-CLAUDE-SHELL-PREAPPROVED"
+constructs = ["claude-agent-sdk:ClaudeAgentOptions", "claude-agent-sdk:query"]
+when = [{ fact = "allowed_tools", contains = ["Bash"] }]
+
+[[rule]]
+id = "AGENT-CLAUDE-WRITE-PREAPPROVED"
+constructs = ["claude-agent-sdk:ClaudeAgentOptions", "claude-agent-sdk:query"]
+when = [{ fact = "allowed_tools", contains = ["Write", "Edit", "MultiEdit", "NotebookEdit"] }]
+
+[[rule]]
+id = "AGENT-CLAUDE-WEB-PREAPPROVED"
+constructs = ["claude-agent-sdk:ClaudeAgentOptions", "claude-agent-sdk:query"]
+when = [{ fact = "allowed_tools", contains = ["WebFetch", "WebSearch"] }]
+
+[[rule]]
+id = "AGENT-CLAUDE-SETTINGS-FROM-RUN-TIME-DIRECTORY"
+constructs = ["claude-agent-sdk:ClaudeAgentOptions", "claude-agent-sdk:query"]
+when = [
+    { setting = "cwd", not_resolvable = true, also = ["options.cwd"] },
+    { setting = "setting_sources", absent_or_contains = ["project"], also = ["options.settingSources"] },
+]
+
+[[rule]]
+id = "AGENT-CLAUDE-UNSANDBOXED-COMMANDS-ALLOWED"
+constructs = ["claude-agent-sdk:ClaudeAgentOptions", "claude-agent-sdk:query"]
+when = [
+    { setting = "sandbox.enabled", truthy = true, also = ["options.sandbox.enabled"] },
+    { setting = "sandbox.allowUnsandboxedCommands", absent_or_equals = [true], also = ["options.sandbox.allowUnsandboxedCommands"] },
+]
+
+[[rule]]
+id = "AGENT-CLAUDE-WEAKER-NESTED-SANDBOX"
+constructs = ["claude-agent-sdk:ClaudeAgentOptions", "claude-agent-sdk:query"]
+when = [{ setting = "sandbox.enableWeakerNestedSandbox", truthy = true, also = ["options.sandbox.enableWeakerNestedSandbox"] }]
+
+[[rule]]
+id = "AGENT-CLAUDE-SANDBOX-DOCKER-SOCKET"
+constructs = ["claude-agent-sdk:ClaudeAgentOptions", "claude-agent-sdk:query"]
+when = [{ setting = "sandbox.network.allowUnixSockets", contains = ["docker.sock"], also = ["options.sandbox.network.allowUnixSockets"] }]
+
+[[rule]]
+id = "AGENT-CLAUDE-ALL-SKILLS"
+constructs = ["claude-agent-sdk:ClaudeAgentOptions", "claude-agent-sdk:query"]
+when = [{ setting = "skills", equals = ["all"], also = ["options.skills"] }]
+
+[[rule]]
+id = "AGENT-CLAUDE-CALLBACK-NEVER-ASKED"
+constructs = ["claude-agent-sdk:ClaudeAgentOptions", "claude-agent-sdk:query"]
+when = [
+    { setting = "can_use_tool", present = true, also = ["options.canUseTool"] },
+    { fact = "approval", equals = ["bypassPermissions"] },
+]
+
+[[rule]]
+id = "AGENT-MCP-UNFILTERED-WITHOUT-APPROVAL"
+constructs = [
+    "openai-agents:MCPServerStdio",
+    "openai-agents:MCPServerSse",
+    "openai-agents:MCPServerStreamableHttp",
+    "google-adk:McpToolset",
+    "google-adk:MCPToolset",
+    "microsoft-agent-framework:MCPStdioTool",
+    "microsoft-agent-framework:MCPStreamableHTTPTool",
+    "llamaindex:McpToolSpec",
+]
+when = [
+    { fact = "tool_filter", absent = true },
+    { fact = "approval", equals = ["never", false, "never_require"] },
+]
+
+[[rule]]
+id = "AGENT-HOSTED-MCP-NEVER-ASKS"
+constructs = ["openai-agents:HostedMCPTool"]
+when = [{ setting = "tool_config.require_approval", equals = ["never"] }]
+
+[[rule]]
+id = "AGENT-STEP-LIMIT-UNBOUNDED"
+when = [{ fact = "step_limit", unbounded = true }]
+
+[[rule]]
+id = "AGENT-HOST-SANDBOX-CLASS"
+constructs = ["openai-agents:UnixLocalSandboxClient", "mastra:LocalSandbox", "strands:NotASandboxLocalEnvironment"]
+when = [{ fact = "isolation", equals = ["host"] }]
+
+[[rule]]
+id = "AGENT-CODE-EXECUTOR-ON-HOST"
+constructs = [
+    "google-adk:UnsafeLocalCodeExecutor",
+    "autogen:LocalCommandLineCodeExecutor",
+    "langchain:PALChain.from_math_prompt",
+    "langchain:PALChain.from_colored_object_prompt",
+]
+when = [{ fact = "isolation", equals = ["host"] }]
+
+[[rule]]
+id = "AGENT-LOCAL-PYTHON-EXECUTOR"
+constructs = ["smolagents:CodeAgent"]
+when = [{ fact = "backend", equals = ["local"] }]
+
+[[rule]]
+id = "AGENT-DANGEROUS-IMPORTS-AUTHORIZED"
+constructs = ["smolagents:CodeAgent"]
+when = [{ fact = "authorized_imports", contains = ["*", "os", "subprocess", "socket", "shutil", "sys", "importlib", "builtins", "pty", "ctypes", "pickle"] }]
+
+[[rule]]
+id = "AGENT-REMOTE-CODE-TRUSTED"
+when = [{ fact = "trust_remote_code", truthy = true }]
+
+[[rule]]
+id = "AGENT-TOOLS-LOADED-FROM-DIRECTORY"
+constructs = ["strands:Agent"]
+when = [{ setting = "load_tools_from_directory", truthy = true }]
+
+[[rule]]
+id = "AGENT-FILE-TOOLKIT-UNROOTED"
+constructs = ["langchain:FileManagementToolkit"]
+when = [{ setting = "root_dir", absent = true }]
+
+[[rule]]
+id = "AGENT-BASH-POLICY-ALLOWS-ALL"
+constructs = ["google-adk:BashToolPolicy"]
+when = [{ fact = "allow_list", contains = ["*"] }]
+
+[[rule]]
+id = "AGENT-CODE-AGENT-WITHOUT-APPROVAL"
+constructs = ["autogen:CodeExecutorAgent"]
+when = [{ fact = "approval", absent_value = true }]
+
+[[rule]]
+id = "AGENT-CREWAI-CODE-EXECUTION"
+constructs = ["crewai:Agent"]
+when = [{ setting = "allow_code_execution", truthy = true }]
+
+[[rule]]
+id = "AGENT-CREWAI-UNSAFE-CODE-MODE"
+constructs = ["crewai:Agent"]
+when = [{ setting = "code_execution_mode", equals = ["unsafe"] }]
+
+[[rule]]
+id = "AGENT-BLANKET-TOOL-APPROVAL"
+constructs = ["vercel-ai-sdk:generateText", "vercel-ai-sdk:streamText", "vercel-ai-sdk:ToolLoopAgent"]
+when = [{ fact = "tool_approval_map", equals = ["approved"] }]
+
+[[rule]]
+id = "AGENT-APPROVAL-SETTING-IGNORED"
+when = [{ fact = "tool_approval_map", key_present = "ignored_in_version" }]
+
+[[rule]]
+id = "AGENT-APPROVAL-SETTING-DEPRECATED"
+when = [{ fact = "deprecated_setting", present = true }]
+
+[[rule]]
+id = "AGENT-DEPRECATED-CONSTRUCT"
+when = [{ fact = "deprecated", present = true }]
+
+[[rule]]
+id = "AGENT-MCP-PLAIN-HTTP"
+when = [{ fact = "url_value", matches = "^http://(?!(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?:[:/]|$))" }]

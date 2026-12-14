@@ -1,0 +1,15 @@
+# Dependency lockfile checks. First-party; see rules/register.json.
+pack: dependencies
+rules:
+  - id: NPM-LOCK-INTEGRITY
+    kind: code
+    check: npm_lock_integrity
+    category: supply_chain
+    severity: S4
+    max_level: 2
+    maturity: warn
+    applies_to:
+      files: [config]
+    title: A locked npm registry tarball lacks usable integrity metadata
+    message: This registry tarball entry does not declare a usable artifact digest.
+    fix: Regenerate the lockfile with npm using the approved registry and review the integrity metadata.

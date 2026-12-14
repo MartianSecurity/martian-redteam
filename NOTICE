@@ -46,3 +46,12 @@ the MIT License:
   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
+
+The SDK Scanner includes first-party analysis code and rule packs adapted from
+Martian Security's Scanner (revision 7809040062b88704e7de06e6afed72518f0bd161)
+under this distribution's Apache License 2.0. The SDK uses its own namespace,
+local CLI and optional model adapter, without the sandbox or hosted worker.
+Four rule packs were adapted from Cisco AI Defense MCP Scanner, Cisco AI
+Defense Skill Scanner and NVIDIA SkillSpector. The source paths, pinned
+revisions, changes and hashes are in martian/scanner/rules/register.json.
+The original Apache-2.0 notices are in martian/scanner/rules/notices/.

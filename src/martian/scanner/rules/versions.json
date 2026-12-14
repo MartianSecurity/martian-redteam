@@ -1,0 +1,415 @@
+{
+  "$comment": "Each rule pack's versions (MartianSecurity/martian-notes#516). A release records the pack's content hash (the pack file, the source of the modules defining its checks, and the inputs listed here, paths inside the martian_scanner package) and what changed. Loading the rule set refuses a pack whose content no longer has its latest release's hash. scripts/rule_versions.py records a new release; docs/rules.md describes them.",
+  "packs": {
+    "agent-config": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "39b5e3e2b7760f0bf9863f2d84ea629f6447012c0eca8fe3d8c65278559e60ce",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "1afd01121122462438d07072fcb1025d6af44bfb599b07ed54373aa6f2c4a33a",
+          "changes": "SETTINGS-PERMISSIONS-WIDENED also reports an allow rule restricted to a command that reaches the network (ping, nslookup, dig, curl and the like), an exfiltration channel that needs no approval (MartianSecurity/martian-notes#517)."
+        },
+        {
+          "version": 3,
+          "sha256": "5bcff7ab3fa9bcfd6a5eca5ecddf263be03836d76e4f7dc556d3aee7952b3f92",
+          "changes": "Every regular expression is bounded or rewritten to run in time linear in a line's length: a repeat that ran to the end of a line now reaches at most 400 characters (1,024 in the code checks) (MartianSecurity/martian-notes#518)."
+        },
+        {
+          "version": 4,
+          "sha256": "7f087ab5e4996bead8091c2a5f01bb8322ff4010023eb9811e47728b3b917971",
+          "changes": "Report unreadable and ambiguous configuration"
+        },
+        {
+          "version": 5,
+          "sha256": "f7b18129ee61971de04e4427cec7470e35d8c30f5054e076a36d30bea51e8f7a",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "agentcode-config": {
+      "inputs": [
+        "agentcode/data/frameworks.toml",
+        "agentcode/data/setting_rules.toml"
+      ],
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "8582a28d64196e84d975a969805d39b3eb86bc58484dd2e46c59473f6a35dde8",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "c646a5a3733bd6e79f291109d7b038a274147c7371d64b5f4b380df06cd979c5",
+          "changes": "Resolve framework versions from the selected lockfile and update shared MCP annotation analysis"
+        },
+        {
+          "version": 3,
+          "sha256": "4b294ae7652cc5190c8734f438cf9ddeb133fdb030c617b611c336b7af24090a",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "agentcode-flows": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "e149e68367716771c53cfc5adef7f1b57e3a8e95fd10cc26fea4e7fced0eb1b7",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "a1e455df94b23942d681cc95192937f91fcf6c0539b5a47b1dc9081bbf13b991",
+          "changes": "Resolve framework versions from the selected lockfile and update shared MCP annotation analysis"
+        },
+        {
+          "version": 3,
+          "sha256": "19f2619e28e9240c48f2728eb86c8e1de496040e0502fceaff5af6d885df7a10",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "agentcode-frameworks": {
+      "inputs": [
+        "agentcode/data/frameworks.toml",
+        "agentcode/frameworks.py"
+      ],
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "65e8529da9478594256c712a58c15064121212c055ec6997a9baad6451bbe4df",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "f423cd38e97a8290de3b6746243aaa3fa53c687adac7020d638bc0cc5f3fa236",
+          "changes": "Resolve framework versions from the selected lockfile and the matching pnpm workspace importer"
+        },
+        {
+          "version": 3,
+          "sha256": "54565eca570e3678361813006dd9b624a1ecb40e91e2249632b38882d9a1dca5",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "agentcode-graph": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "dfc7ee1064ac212d085ad8ecfaef4cfe0e314f7ef3fb84dcfbc28cfac685e506",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "832f9fbef2c2511fab359cd6c04c200fa4688c92ef7f13c223abf96b10b0d72b",
+          "changes": "Resolve framework versions from the selected lockfile and update shared MCP annotation analysis"
+        },
+        {
+          "version": 3,
+          "sha256": "8afe7a29feb82f1a6a90f3fe33ceb49753d22e3f0868db64099e6d4d19003b82",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "agentcode-mcp-server": {
+      "inputs": [
+        "agentcode/data/catalogue.toml",
+        "agentcode/python.py"
+      ],
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "feae6df5dfba1c0cb750adea5f20568f63c4baee2095a062410bab865f9b2687",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "08af145bf04140cd64a929eafbe8a34b889542ede30071a7c4e1cd2ec4678ed7",
+          "changes": "Report direct filesystem mutations in explicit read-only MCP tools, including FastMCP add_tool and builtin open"
+        },
+        {
+          "version": 3,
+          "sha256": "f6668a7d3df05ff0be86755823bd4c27599446425c7d5dc0214491f43e52d5f7",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "agentcode-prompts": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "d449607cf29e0b891510f4d47f3b9dc6b88382d5f67aee2cc9d465754e9e3fd5",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "5d502ee41abdc10f037f3e8a65dc851f83e0a23a5372ca2bd93e1b73f09a70e4",
+          "changes": "Resolve framework versions from the selected lockfile and update shared MCP annotation analysis"
+        },
+        {
+          "version": 3,
+          "sha256": "5309411ecaef4a5fd115757b8c40605a0ec78e0faab806e55f5c0a6d4d2aabfd",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "capabilities": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "ec7b6e5c5411d575e8e24eefae8e2f374676763c370e8f8e8a86297f1e3bad10",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "0d631ac6e6143e82499eb0ce908f1aff79f97fdb69f3b0a4497876c2e78f8245",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "cisco-mcp-prompt-injection": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "e03361b385847bffb5eaedb699148cbb8268d0f32f0fefebff893f803bc2ef7e",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "b308ffef7a59d74aeec7620c20f4627b301681dbcc607be309be399838eb21ad",
+          "changes": "Every regular expression is bounded or rewritten to run in time linear in a line's length: a repeat that ran to the end of a line now reaches at most 400 characters (1,024 in the code checks) (MartianSecurity/martian-notes#518)."
+        }
+      ]
+    },
+    "cisco-skill-data-exfiltration": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "e52b1d28f37786a541d04d5c606cefa7a62cf661f2f5ad9e5c8b69fb85016c3a",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "4467bfc2ad53e1688f22d13e76bbd6853c570068c9422bd3a87f442d4ab8b56d",
+          "changes": "Every regular expression is bounded or rewritten to run in time linear in a line's length: a repeat that ran to the end of a line now reaches at most 400 characters (1,024 in the code checks) (MartianSecurity/martian-notes#518)."
+        }
+      ]
+    },
+    "cisco-skill-prompt-injection": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "369b356f2df460fd1464bc40d2d176dc8b2b8a0e3b8c45fbd08d8f312a276a16",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "067baadf94ca4874f73763bb1327efdfe8cab01bd30a4fd0bfaba6666324d4e6",
+          "changes": "Every regular expression is bounded or rewritten to run in time linear in a line's length: a repeat that ran to the end of a line now reaches at most 400 characters (1,024 in the code checks) (MartianSecurity/martian-notes#518)."
+        }
+      ]
+    },
+    "code": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "674f77cce4738111048c6318c0398fec1e607142f3423a1f96a12d7d99e24b86",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "661d299c4828bfd349758d37690c38399eefbdad087decd454b1331f55db5a1e",
+          "changes": "Adds CODE-WRITES-AGENT-INSTRUCTIONS (hunt): a script that writes an agent's instruction, skill, rules, MCP or settings file (MartianSecurity/martian-notes#517)."
+        },
+        {
+          "version": 3,
+          "sha256": "4a6396fd2076e6dd6993d439ef3015139cc393feee7cd1f1c16986f642320d9e",
+          "changes": "Every regular expression is bounded so it runs in time linear in a line's length: a repeat that ran to the end of a line now reaches at most 400 characters (MartianSecurity/martian-notes#518)."
+        },
+        {
+          "version": 4,
+          "sha256": "5817aea80b2968c286222f8bffa9d9dd902496fde68c15818b273f01085d1d5b",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "commands": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "d6814186323ce4a329f2de42061e46debe3d910d8370cf0c3775a71a3ec08b7a",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "970bb2038833e91862e523552989f2b0b6919d07a891f1fd311b9084c1de9fe4",
+          "changes": "CMD-PIPE-TO-SHELL follows a shell line continuation to the pipe on the next line; CMD-DOWNLOAD-THEN-RUN also reports a download to a fixed path that another file of the scan runs (MartianSecurity/martian-notes#515)."
+        },
+        {
+          "version": 3,
+          "sha256": "551c7d205dfad60ec3f6b0b66ec8e985ca5441ca53ff47f82764b28099c4434c",
+          "changes": "CMD-APPROVAL-DISABLED also reports kiroAgent.trustedCommands holding \"*\" (MartianSecurity/martian-notes#517)."
+        },
+        {
+          "version": 4,
+          "sha256": "d6667c9fecc7456858c61451359e62b47f0b39152f6547ce4a82af035dcfe5db",
+          "changes": "Every regular expression is bounded or rewritten to run in time linear in a line's length: a repeat that ran to the end of a line now reaches at most 400 characters (1,024 in the code checks) (MartianSecurity/martian-notes#518)."
+        },
+        {
+          "version": 5,
+          "sha256": "4fea8f56c266cad4f61845e9b3b40746627281cda5e8271c98a43efef88b24b8",
+          "changes": "Every regular expression is bounded so it runs in time linear in a line's length; the trusted-commands list is read up to 1,000 characters (MartianSecurity/martian-notes#518)."
+        },
+        {
+          "version": 6,
+          "sha256": "75dc13c0925cf7d930875bf53d94197d243e3742634e3beb6d4f04f6e39f0992",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "dependencies": {
+      "inputs": [
+        "references/manifests.py"
+      ],
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "7528082c5e6f0f0443c5ac6851171aa2249254c3729673e80465ef0187c04596",
+          "changes": "Check canonical registry tarball integrity digests in the active npm lockfile"
+        },
+        {
+          "version": 2,
+          "sha256": "e972fbd4ee6b4db9c9b6c0af732b70b65cb8893ef428ffc13cc70e43c460a0d6",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "hidden-text": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "9562e2483eef09a29a31ce7e2b71430bbcb776e7ff01de11ac0bfd5f32583be8",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "6ce506ea8f75ce931e3318fcfe4268e01d40daf28c02cdacf0d2620d3f8d10d7",
+          "changes": "Adds HIDDEN-COMPUTED-NAME: a function, module or command name put together from literal pieces or from variables alone (MartianSecurity/martian-notes#515)."
+        },
+        {
+          "version": 3,
+          "sha256": "c6bda0331a7a5a413bc9a0686cb2202fa316b725077644392bd6fa6d055d7b03",
+          "changes": "The hidden-text rules read captured MCP tool descriptions as decoded text (MartianSecurity/martian-notes#563)."
+        },
+        {
+          "version": 4,
+          "sha256": "9c9640902d5786b06c6c3bd629dca25b5cb7ad5e082074a4d61c2d8f9badb9da",
+          "changes": "Every regular expression is bounded or rewritten to run in time linear in a line's length: a repeat that ran to the end of a line now reaches at most 400 characters (1,024 in the code checks) (MartianSecurity/martian-notes#518)."
+        },
+        {
+          "version": 5,
+          "sha256": "e72f996db47791e6a4900cba1a6b329522b265412874fce0d8f74f1c4f166a31",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "mcp-config": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "108396503166836d0f2c5fe9fd42970ce7a26414ec50a4d85b53dd6da3b5616d",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "c9ae90e182148790598e4f9e08dfa4607e1352a74a3bb3256f27f1afed6dc7f9",
+          "changes": "Its checks module adds the drift of a captured MCP tool list from its last capture (MartianSecurity/martian-notes#418)."
+        },
+        {
+          "version": 3,
+          "sha256": "d444f3b70b307c28d45cdb297b6e6f7da24fc9b64474bb8f065c6fa8b133202a",
+          "changes": "Every regular expression is bounded or rewritten to run in time linear in a line's length: a repeat that ran to the end of a line now reaches at most 400 characters (1,024 in the code checks) (MartianSecurity/martian-notes#518)."
+        },
+        {
+          "version": 4,
+          "sha256": "a908ea7f2ea94bd68a7f2df7411b2ffef611da5e30451589f3ffd5fdabab99b7",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "mcp-tool-list": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "089d8ad945f6b2b01898f2638498705ca6e74f0b16edd0236ac71153dda9de47",
+          "changes": "The pack for captured MCP tool lists, as it shipped when versions reached it (MartianSecurity/martian-notes#418, #563)."
+        },
+        {
+          "version": 2,
+          "sha256": "734eb492eee8846b4789e8a24e2b8f506165e344776266e2e89ac5515beb6a40",
+          "changes": "Every regular expression is bounded or rewritten to run in time linear in a line's length: a repeat that ran to the end of a line now reaches at most 400 characters (1,024 in the code checks) (MartianSecurity/martian-notes#518)."
+        },
+        {
+          "version": 3,
+          "sha256": "e33d37539d6babf4721c2c8ed33dda589e7e1dfb004a3b121ac9d7d08d643988",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "opaque-content": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "9beef46de3073924bdf18ba85ed28db7b5605a8fe43e68b0e7a8612dc2e9ca4c",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "a3dba0ac7a89c20f112a06670da88b230bc37ec3ce4380b6c962ac9751f612d7",
+          "changes": "Adds OPAQUE-ARCHIVE-MEMBER-ESCAPES (members whose path or link target leaves the archive; a tar link that leaves it is refused as path_escape) and OPAQUE-IMAGE-TRAILING-DATA (a PNG or JPEG with data after its end) (MartianSecurity/martian-notes#515)."
+        },
+        {
+          "version": 3,
+          "sha256": "fe7752c8eb2212f1de2478bbcf585a4be59b2b3eb4b3c36b2ce6941b69f3146f",
+          "changes": "Every regular expression is bounded or rewritten to run in time linear in a line's length: a repeat that ran to the end of a line now reaches at most 400 characters (1,024 in the code checks) (MartianSecurity/martian-notes#518)."
+        },
+        {
+          "version": 4,
+          "sha256": "8be67885185b8e8529f97d2182ba9e9869c0b96715a6a3a292cff86d25f88064",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "secrets": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "61d351d84abf4699f0353ec4e4d1c5ee78616cccbac66655ea711873bc035386",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "410f73e0de0cfc59657ecd1d313f112b01a0b314d919b468cf990813519eb29a",
+          "changes": "Port the checks to the martian.scanner namespace in the SDK."
+        }
+      ]
+    },
+    "skillspector-agent-skills": {
+      "releases": [
+        {
+          "version": 1,
+          "sha256": "4f4593371b97716ed610b05fe556dd5c2999b122789c6a0658dad92de6573a52",
+          "changes": "The pack as shipped when pack versions were introduced (MartianSecurity/martian-notes#516)."
+        },
+        {
+          "version": 2,
+          "sha256": "45acdfb07c44916158e407cf94de9bb2e2f0e0e1c30b436a4924e4f04a4ae484",
+          "changes": "Every regular expression is bounded or rewritten to run in time linear in a line's length: a repeat that ran to the end of a line now reaches at most 400 characters (1,024 in the code checks) (MartianSecurity/martian-notes#518)."
+        }
+      ]
+    }
+  }
+}

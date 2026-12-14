@@ -1,0 +1,35 @@
+{
+  "$comment": "Widely used package names that look-alike names are compared with (MartianSecurity/martian-notes#436). A list of names only, chosen by Martian from general knowledge of the most installed packages on each registry; no ranking data is copied. Names are as each registry normalises them.",
+  "pypi": [
+    "aiohttp", "anyio", "attrs", "awscli", "azure-core", "beautifulsoup4", "black", "boto3", "botocore",
+    "cachetools", "certifi", "cffi", "charset-normalizer", "click", "colorama", "cryptography", "cython",
+    "django", "docker", "fastapi", "filelock", "flask", "fsspec", "google-api-core", "google-auth",
+    "googleapis-common-protos", "grpcio", "gunicorn", "h11", "httpcore", "httpx", "huggingface-hub", "idna",
+    "importlib-metadata", "iniconfig", "isort", "itsdangerous", "jinja2", "jmespath", "jsonschema",
+    "langchain", "langchain-core", "litellm", "lxml", "markdown", "markupsafe", "matplotlib", "mcp",
+    "mypy", "numpy", "oauthlib", "openai", "anthropic", "opencv-python", "packaging", "pandas", "paramiko",
+    "pillow", "pip", "platformdirs", "pluggy", "protobuf", "psutil", "psycopg2", "psycopg2-binary",
+    "pyarrow", "pyasn1", "pycparser", "pydantic", "pydantic-core", "pygments", "pyjwt", "pymysql",
+    "pyopenssl", "pyparsing", "pytest", "python-dateutil", "python-dotenv", "pytz", "pyyaml", "redis",
+    "regex", "requests", "requests-oauthlib", "rich", "rsa", "ruff", "s3transfer", "scikit-learn", "scipy",
+    "selenium", "setuptools", "six", "sniffio", "sqlalchemy", "starlette", "sympy", "tenacity",
+    "tensorflow", "tiktoken", "tokenizers", "tomli", "torch", "tqdm", "transformers", "typing-extensions",
+    "tzdata", "urllib3", "uvicorn", "virtualenv", "websocket-client", "websockets", "werkzeug", "wheel",
+    "wrapt", "yarl", "zipp", "mcp-server-fetch", "mcp-server-git", "mcp-server-time", "fastmcp", "uv"
+  ],
+  "npm": [
+    "@anthropic-ai/sdk", "@babel/core", "@modelcontextprotocol/sdk", "@modelcontextprotocol/server-filesystem",
+    "@modelcontextprotocol/server-github", "@modelcontextprotocol/server-memory", "@playwright/mcp",
+    "@types/node", "@types/react", "acorn", "ajv", "ansi-regex", "ansi-styles", "async", "axios",
+    "babel-core", "body-parser", "browserslist", "chalk", "cheerio", "chokidar", "classnames", "colors",
+    "commander", "concurrently", "cookie", "cors", "cross-env", "cross-spawn", "date-fns", "debug",
+    "dotenv", "electron", "esbuild", "eslint", "express", "fast-glob", "fs-extra", "glob", "graceful-fs",
+    "graphql", "handlebars", "inquirer", "jest", "jquery", "js-yaml", "jsonwebtoken", "lodash", "minimatch",
+    "minimist", "mkdirp", "moment", "mongoose", "ms", "nanoid", "next", "node-fetch", "nodemon", "npm",
+    "openai", "playwright", "postcss", "prettier", "prop-types", "puppeteer", "qs", "react", "react-dom",
+    "react-router", "redux", "request", "rimraf", "rollup", "rxjs", "semver", "shelljs", "socket.io",
+    "source-map", "string-width", "strip-ansi", "styled-components", "supports-color", "tailwindcss",
+    "tslib", "typescript", "underscore", "uuid", "vite", "vue", "webpack", "ws", "yargs", "zod", "zx",
+    "pnpm", "yarn", "tsx", "ts-node", "vitest", "mocha", "chai", "sinon", "lru-cache", "picocolors"
+  ]
+}

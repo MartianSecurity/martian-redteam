@@ -99,7 +99,7 @@ publish.** Before dispatching a release with `publish: true` for a version that 
 
 `martian ui` serves the Evals UI that the wheel ships in `martian/ui/`. It is a build of the
 stand-alone Evals app in MartianSecurity/MartianFrontend (`packages/evals/app`, `npm run build:evals`),
-whose shell holds the Evals pages and the Red Team pages (`packages/redteam`), copied into
+whose shell holds Evals, Red Team and the local Scanner, copied into
 `src/martian/ui/` and committed here. A build from a checkout or from the sdist
 therefore needs no Node.js, no network and no access to that private repository, and the release
 workflow builds exactly what the tag holds. The frontend build is reproducible: the same commit
@@ -116,9 +116,10 @@ and lockfile give the same files.
   line-ending conversion), out of diffs and merges, and marked as generated.
 - **The check.** `scripts/check_release.py` refuses a wheel or sdist that holds a file twice, holds
   no UI or two, or whose UI is not the pinned build: a dirty stamp, a stamp that does not name both
-  apps, another version or commit, or a file added, removed or changed. With `--install` it starts
+  apps or lacks the `local-scanner` feature, another version or commit, or a file added, removed or changed.
+  With `--install` it uses the base dependencies and starts
   each clean install's `martian ui` without `--ui-dir` and reads `/`, `/ui-version.json`, the
-  session call, the bootstrap and the red team runs (`GET /v1/redteam/runs`).
+  session call, the bootstrap, the red team runs and the empty local Scanner history.
   `tests/test_packaged_ui.py` checks the committed copy against the pin on every pull request.
 - **Without it.** If an install has no `martian/ui/index.html`, `martian ui` stops with exit code
   `2` and says so; `--ui-dir` names another build.
@@ -151,10 +152,6 @@ open each page with `martian ui --data-dir <a scratch folder>` and look for fail
 before committing the build; for the Red Team pages, keep a red team run in that folder first
 (`martian redteam run`, or `RedteamStore.local(folder).save(run)`).
 
-**Size.** Installed, the UI is about 1.25 MB in 59 files: JavaScript, CSS, the Inter font files
-(about 220 KB) and `third-party-licenses.md` (about 60 KB). Compressed, it adds about 540 KB to the
-wheel and about 520 KB to the sdist. `ls -l dist` after `uv build` shows the current figures.
-
 **Licences.** The build's own code is the `@martian/evals`, `@martian/redteam`,
 `@martian/design-system` and `@martian/client` packages of the frontend, which are Apache-2.0; `NOTICE` attributes them, with the
 MIT notice of the shadcn/ui code in the design system. `third-party-licenses.md` in the build holds
@@ -169,7 +166,7 @@ release workflow keeps them as the `release-sbom` artifact:
 
 | File | What it lists | How |
 | --- | --- | --- |
-| `martian-sdk-<version>.cdx.json` | The wheel with the `evals` extra (the server and the worker): the SDK, each Python dependency at the version `uv.lock` pins, and the Evals UI in `martian/ui/` with the npm packages bundled in it | `sbom.py wheel` installs the one wheel in `dist/` as the `Dockerfile` does, in a fresh Python 3.12 environment, and reads every installed distribution's metadata and the UI's `third-party-licenses.md` |
+| `martian-sdk-<version>.cdx.json` | The wheel with its default dependencies (the server and the worker): the SDK, each Python dependency at the version `uv.lock` pins, and the Evals UI in `martian/ui/` with the npm packages bundled in it | `sbom.py wheel` installs the one wheel in `dist/` as the `Dockerfile` does, in a fresh Python 3.12 environment, and reads every installed distribution's metadata and the UI's `third-party-licenses.md` |
 | `martian-evals-image-<version>.cdx.json` | The local edition's image: the same, read from inside the image, plus its CPython interpreter, the base image's Python packages and its Debian packages | `sbom.py image` runs the same probe with the image's Python, with no network |
 
 Each component has its name, version, package URL and licence: the SPDX expression its metadata
@@ -177,7 +174,7 @@ declares (`acknowledgement: declared`), or the one the policy concluded after re
 file (`concluded`, with the declared text in the `martian:declared-licence` property). The
 `martian:licence-policy` property records how the check treated it. A Debian package lists the
 `License:` names of its machine-readable copyright file, which are Debian's names, not SPDX. The
-lists cover the `evals` extra only; the `mcp` and `postgres` extras are not in either.
+lists cover the default installation; the `mcp` and `postgres` extras are not in either.
 
 The licences of the red team content inside the SDK (prompts, catalogue, attack methods, datasets) are
 not package metadata: `scripts/content_licences.py` checks them against their own register in CI

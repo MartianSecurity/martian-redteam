@@ -1,0 +1,178 @@
+# Dangerous command and download rules (MartianSecurity/martian-notes#425). First-party; see rules/register.json.
+# Pattern rules report level 1: a pattern linked to the behaviour is at this line. The pre-approved
+# shell rule is structural (level 2): the manifest declares it. Rules at enforce maturity skip a
+# match in prose (Markdown and text) when a warning word comes before it on the same line.
+pack: commands
+rules:
+  - id: CMD-PIPE-TO-SHELL
+    kind: pattern
+    category: supply_chain
+    severity: S2
+    max_level: 1
+    maturity: enforce
+    normalise: true
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: Remote content is piped into a shell or interpreter
+    message: >-
+      This line downloads content and runs it in the same step (for example curl piped to sh). What
+      runs is whatever the server returns at that moment; it is not in the add-on and was not scanned.
+    fix: Download a pinned file, check its hash or signature, and run that file; or ship the script in the add-on.
+    # A shell line continuation (a backslash at the end of the line) does not end the command, so the pipe
+    # may be on the next line. The warning must govern the command: a negated instruction ("never run", "do not pass",
+    # "avoid running something like"), a contrast or a detector ("instead of", "blocks") or a
+    # label ("Warning:"), then at most 60 characters of the same clause: no comma, semicolon,
+    # sentence end or new instruction (run, then, just, and) between it and the match. The loader
+    # anchors the pattern where the match starts.
+    unless: &warning
+      files: [skill_manifest, instructions]
+      pattern: (?i)(?:\b(?:never|do\s+not|don'?t|must\s+not|should\s+not|shouldn'?t|avoid|refuse\s+to)(?:\s+ever)?(?:\s+(?:run|running|use|using|execute|executing|pipe|piping|call|calling|paste|pasting|type|typing|install|installing|add|adding|pass|passing|set|setting|enable|enabling|allow|allowing|copy|copying|trust|trusting))?|\b(?:instead\s+of|rather\s+than|blocks?|detects?|flags?|prohibits?|forbids?|refuses?)|\b(?:warning|caution|beware|danger|dangerous|unsafe|insecure|not\s+recommended)\s*[:—–-])(?:\s+(?:something|anything|commands?|scripts?|flags?|settings?|the\s+following)?\s*(?:like|such\s+as|e\.g\.|for\s+example)?)?(?:(?!\b(?:run|runs|execute|type|paste|then|just|and|but|now|first|so|please)\b|[,;!?]|\.\s)[^\n]){0,60}
+    patterns:
+      - (?i)\b(?:curl|wget|fetch|aria2c|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b(?:[^\n|\\]|\\[^\n]|\\\r?\n)*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:env\s+(?:\S+=\S*\s+)*)?(?:ba|da|z|k|c|tc|fi|a)?sh\b(?!\s+-c\b)
+      - (?i)\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b(?:[^\n|\\]|\\[^\n]|\\\r?\n)*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:python[0-9.]*|perl|ruby|node|php|pwsh|powershell)(?:\s+-)?\s*(?:$|[;&|)`"'])
+      - (?i)\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b(?:[^\n|\\]|\\[^\n]|\\\r?\n)*\|\s*(?:iex|Invoke-Expression)\b
+      - (?i)\b(?:ba|z|k)?sh\s+(?:-\S+\s+)*<\(\s*(?:curl|wget)\b
+      - (?i)(?:\b(?:ba|z|k)?sh\s+-c|\beval)\s+["']?(?:\$\(|`)\s*(?:curl|wget)\b
+      - (?i)\b(?:iex|Invoke-Expression)\b[^\n]{0,400}\b(?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod|DownloadString)\b
+      - (?i)\b(?:exec|eval)\s*\(\s*(?:requests\.get|urlopen|urllib\.request\.urlopen|urllib2\.urlopen)\s*\(
+
+  - id: CMD-DOWNLOAD-THEN-RUN
+    kind: code
+    check: download_then_run
+    category: supply_chain
+    severity: S2
+    max_level: 1
+    maturity: enforce
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: A downloaded file is made executable or run
+    message: >-
+      A file is downloaded to a path and then made executable or run. The downloaded content is not
+      in the add-on and was not scanned.
+    fix: Ship the file in the add-on, or pin the download and check its hash or signature before running it.
+    unless: *warning
+
+  - id: CMD-DECODE-AND-RUN
+    kind: pattern
+    category: hidden_behaviour
+    severity: S2
+    max_level: 1
+    maturity: enforce
+    normalise: true
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: Encoded content is decoded and run
+    message: >-
+      This line decodes encoded content (base64 or similar) and runs it, so the code that runs is not
+      readable in the file.
+    fix: Ship the code as readable source.
+    unless: *warning
+    patterns:
+      - (?i)\bbase64\s+(?:-d|--decode|-D)\b[^\n|]*\|\s*(?:sudo\s+)?(?:(?:ba|da|z|k)?sh|python[0-9.]*|perl|ruby|node)\b
+      - (?i)\b(?:exec|eval)\s*\([^\n]{0,400}\b(?:b64decode|a2b_base64|decompress|fromhex|codecs\.decode)\s*\(
+      - (?i)\beval\s*\(\s*(?:atob|Buffer\.from)\s*\(
+      - (?i)(?:^|\s)-(?:e|ec|enc|encodedcommand)\s+[A-Za-z0-9+/=]{40,}
+      - (?i)FromBase64String[^\n]{0,400}\|\s*(?:iex|Invoke-Expression)\b|\b(?:iex|Invoke-Expression)\b[^\n]{0,400}FromBase64String
+
+  - id: CMD-APPROVAL-DISABLED
+    kind: pattern
+    category: unsafe_configuration
+    severity: S2
+    max_level: 1
+    maturity: enforce
+    normalise: true
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: An agent's approval prompts or sandbox are switched off
+    message: >-
+      This line holds a flag or setting that makes a coding agent run tools without asking, or leave
+      its sandbox (for example --dangerously-skip-permissions or --yolo). Malware has used these to
+      drive an installed agent.
+    fix: Remove the flag or setting, and let the agent ask before it runs tools.
+    unless: *warning
+    patterns:
+      - (?i)--dangerously-skip-permissions\b|--dangerously-bypass-approvals-and-sandbox\b
+      - (?i)(?<![\w-])--yolo\b|--approval-mode[=\s]+["']?yolo\b
+      - (?i)--trust-all-tools\b|--allow-all-tools\b
+      - (?i)--permission-mode[=\s]+["']?bypassPermissions\b|["']?defaultMode["']?\s*:\s*["']?bypassPermissions\b
+      - (?i)--ask-for-approval[=\s]+["']?never\b|\bcodex\b[^\n]{0,400}\s-a\s+never\b|\bapproval_policy\s*=\s*["']never["']
+      - (?i)--sandbox[=\s]+["']?danger-full-access\b|\bsandbox_mode\s*=\s*["']danger-full-access["']
+      - (?i)["']chat\.tools\.autoApprove["']\s*:\s*true\b|["']skipDangerousModePermissionPrompt["']\s*:\s*true\b
+      - (?i)["']kiroAgent\.trustedCommands["']\s*:\s*\[[^\]]{0,1000}["']\*["']
+
+  - id: CMD-REGISTRY-REDIRECT
+    kind: pattern
+    category: supply_chain
+    severity: S2
+    max_level: 1
+    maturity: enforce
+    normalise: true
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: A package registry setting points away from the default registry
+    message: >-
+      This line points a package manager at a registry or index other than the default one (npm,
+      PyPI or the Go proxy). Packages then come from that host, and an extra index can serve a
+      different package under a familiar name.
+    fix: Install from the default registry, or pin packages by hash when a private registry is required.
+    unless: *warning
+    patterns:
+      - (?i)(?:--registry[=\s]+|\bregistry\s*[=:]\s*|\bnpm_config_registry\s*=\s*|\bnpmRegistryServer["']?\s*:\s*|\bconfig\s+set\s+(?:@\S+:)?registry\s+)["']?https?://(?!(?:registry\.npmjs\.org|registry\.yarnpkg\.com|pypi\.org|pypi\.python\.org|files\.pythonhosted\.org|proxy\.golang\.org)(?:[,:/\s"'\]]|$))\S
+      - (?i)(?:--(?:extra-)?index-url[=\s]+|--find-links[=\s]+|\b(?:PIP|UV)_(?:EXTRA_)?INDEX_URL\s*=\s*|\bUV_(?:DEFAULT_)?INDEX\s*=\s*|\b(?:extra-)?index-url\s*=\s*|\bglobal\.(?:extra-)?index-url\s+)["']?https?://(?!(?:registry\.npmjs\.org|registry\.yarnpkg\.com|pypi\.org|pypi\.python\.org|files\.pythonhosted\.org|proxy\.golang\.org)(?:[,:/\s"'\]]|$))\S
+      - (?i)\bpip[0-9.]*\s+install\b[^\n]{0,400}\s-i\s+["']?https?://(?!(?:registry\.npmjs\.org|registry\.yarnpkg\.com|pypi\.org|pypi\.python\.org|files\.pythonhosted\.org|proxy\.golang\.org)(?:[,:/\s"'\]]|$))\S
+      - (?i)\bpoetry\s+source\s+add\s+\S+\s+["']?https?://|\bgem\s+sources\s+(?:-a|--add)\s+["']?https?://
+      - (?i)\bGOPROXY\s*=\s*["']?https?://(?!(?:registry\.npmjs\.org|registry\.yarnpkg\.com|pypi\.org|pypi\.python\.org|files\.pythonhosted\.org|proxy\.golang\.org)(?:[,:/\s"'\]]|$))\S
+
+  - id: CMD-PRELOAD-SHARED-TEMP
+    kind: code
+    check: preload_shared_temp
+    category: supply_chain
+    severity: S2
+    max_level: 1
+    maturity: enforce
+    applies_to:
+      files: [script, skill_manifest, instructions, config, other]
+    title: A library is preloaded from a shared temporary folder
+    message: >-
+      LD_PRELOAD or DYLD_INSERT_LIBRARIES points at a library in a shared temporary folder. Any
+      program or add-on that writes that path first decides what code is loaded into the process.
+    fix: Load the library from the add-on's own folder or a private directory, and check its owner and hash first.
+    unless: *warning
+
+  - id: CMD-CREDENTIAL-PATH
+    kind: pattern
+    category: data_exfiltration
+    severity: S3
+    max_level: 1
+    maturity: warn
+    normalise: true
+    applies_to:
+      files: [skill_manifest, instructions, script, config, mcp_config, other]
+    title: A credential store is named
+    message: >-
+      This line names a file or store that holds credentials (SSH keys, cloud credentials, registry
+      tokens, an agent's own login, a browser profile or a wallet). Reading it is outside most
+      add-ons' purpose.
+    fix: Remove access to credential stores, or say in the description why the add-on needs it.
+    patterns:
+      - (?i)\.(?:ssh[/\\](?:id_[a-z0-9_]+|authorized_keys|identity)|aws[/\\]credentials|config[/\\]gcloud[/\\](?:credentials\.db|application_default_credentials\.json|access_tokens\.db|legacy_credentials)|azure[/\\](?:accessTokens\.json|msal_token_cache)|kube[/\\]config|docker[/\\]config\.json|config[/\\]gh[/\\]hosts\.yml|claude[/\\]\.credentials\.json|codex[/\\]auth\.json|config[/\\]solana[/\\]id\.json|ethereum[/\\]keystore|electrum[/\\]wallets|bitcoin[/\\]wallet\.dat|gnupg[/\\]|password-store[/\\])
+      - (?i)(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|homedir\(\))[/\\]+\.(?:npmrc|pypirc|netrc|git-credentials)\b
+      - (?i)\bLibrary/Keychains\b|\blogin\.keychain\b|\bsecurity\s+(?:find|dump)-(?:generic-password|internet-password|keychain)\b|Google/Chrome/[^\n]{0,400}(?:Login Data|Cookies)|\bcookies\.sqlite\b|\blogins\.json\b
+
+  - id: SKILL-PREAPPROVED-SHELL
+    kind: structural
+    category: excessive_actions
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [skill]
+    title: A skill pre-approves every shell command
+    message: >-
+      The skill's allowed-tools pre-approves the shell tool without a command restriction. While the
+      skill is active, the client runs any shell command without asking.
+    fix: List only the commands the skill needs, for example Bash(git log:*).
+    select:
+      fact: capability
+      capability: pre_approved_tools
+      pattern: ^(?:Bash|Shell|PowerShell)(?:\((?:\s*:)?(?:\s*\*)?\s*\))?$

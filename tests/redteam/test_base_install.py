@@ -1,13 +1,13 @@
-"""`martian redteam` on a base install, `pip install martian-sdk` without the `evals` extra
+"""`martian redteam` with deliberately missing local runner dependencies
 (martian-notes#745).
 
 The version 2 engine is built on the evals core: its targets are the suite file's targets, and the
-local attacker and judge call models through MLflow's provider adapters. On a base install every
+local attacker and judge call models through MLflow's provider adapters. With the runner dependencies hidden, every
 command that runs it or validates a version 2 run file stops with exit 2 and the install command,
-before it writes a file or calls a server, never with a traceback. What the base install does
-cover (version 0.2 run files, the catalogue, a campaign on the server) keeps working.
+before it writes a file or calls a server, never with a traceback. Earlier workflows like reports and
+the catalogue still work in this reduced environment.
 
-The CLI runs in a subprocess that cannot import the `evals` and `mcp` extras, nor `requests`, which
+The CLI runs in a subprocess that cannot import the local runner dependencies and `mcp` extra, nor `requests`, which
 only MLflow brings."""
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ HIDDEN = {
     "httpx2",
     "jsonschema",
     "referencing",
-    # brought by mlflow-skinny, not by the base install
+    # brought by mlflow-skinny
     "requests",
 }
 BASE_INSTALL = f"""

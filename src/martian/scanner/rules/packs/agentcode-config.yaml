@@ -1,0 +1,704 @@
+# Agent configuration rules (MartianSecurity/martian-notes#492). First-party; see rules/register.json.
+# Structural facts (level 2) about settings read from agent code by the parse stage
+# (martian_scanner.agentcode). Most rules are conditions in agentcode/data/setting_rules.toml read
+# by the check agent_setting; the approval rules rank a finding by what the tool can do.
+# Two pattern rules (level 1) read switches written outside the agent's constructor.
+pack: agentcode-config
+rules:
+  - id: AGENT-CLAUDE-PERMISSIONS-BYPASSED
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: The Claude agent bypasses every permission check
+    message: >-
+      The agent runs with permission mode bypassPermissions: every tool call is approved without asking,
+      except explicit deny rules. No isolation is declared in code for what it then runs.
+    fix: >-
+      Use the default mode, or plan, and pre-approve only the narrow tool patterns the agent needs in
+      allowed_tools.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-CLAUDE-SKIP-PERMISSIONS-ALLOWED
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: The Claude agent may switch off its permission checks
+    message: >-
+      The agent is started with the setting or command-line flag that allows skipping permission checks,
+      so a session can run every tool without asking.
+    fix: >-
+      Remove allowDangerouslySkipPermissions and the dangerously-skip-permissions flag.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-CLAUDE-AUTO-MODE
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S3
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent]
+    title: A model approves the Claude agent's tool calls
+    message: >-
+      The agent runs in permission mode auto: a model classifier approves or denies each tool call, so no
+      person approves an action.
+    fix: >-
+      Use the default mode for agents that act on shared systems, or narrow what the agent can reach.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-CLAUDE-ACCEPT-EDITS
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S4
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent]
+    title: The Claude agent accepts file edits without asking
+    message: >-
+      The agent runs in permission mode acceptEdits: file edits are approved automatically.
+    fix: >-
+      Use the default mode unless the agent works in a disposable checkout.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-CLAUDE-SHELL-PREAPPROVED
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: The Claude agent runs any shell command without asking
+    message: >-
+      allowed_tools pre-approves the whole Bash tool, so every shell command the model writes runs without
+      a prompt.
+    fix: >-
+      Pre-approve only the commands the agent needs, as Bash(command:*) patterns, and let the rest ask.
+    mappings:
+      cwe: [CWE-78]
+
+  - id: AGENT-CLAUDE-WRITE-PREAPPROVED
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: The Claude agent writes files without asking
+    message: >-
+      allowed_tools pre-approves a whole file-writing tool, so the agent changes files without a prompt.
+    fix: >-
+      Pre-approve writes only for the paths the agent needs, or let them ask.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-CLAUDE-WEB-PREAPPROVED
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S4
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent]
+    title: The Claude agent fetches web content without asking
+    message: >-
+      allowed_tools pre-approves web fetching or search, so content from any site reaches the model
+      without a prompt.
+    fix: >-
+      Pre-approve fetching only for the domains the agent needs, as WebFetch(domain:...) patterns.
+
+  - id: AGENT-CLAUDE-SETTINGS-FROM-RUN-TIME-DIRECTORY
+    kind: code
+    check: agent_setting
+    category: unsafe_configuration
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: The Claude agent loads project settings from a directory chosen at run time
+    message: >-
+      The agent's working directory is set at run time and its setting sources include the project, which
+      is the default. Project settings can run hooks, add MCP servers and pre-approve tools, so whoever
+      controls that directory controls the agent.
+    fix: >-
+      Pass setting_sources=[] (settingSources: [] in TypeScript) when the directory may hold untrusted
+      files.
+    mappings:
+      cwe: [CWE-829]
+
+  - id: AGENT-CLAUDE-UNSANDBOXED-COMMANDS-ALLOWED
+    kind: code
+    check: agent_setting
+    category: unsafe_configuration
+    severity: S3
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent]
+    title: The Claude agent's sandbox lets commands leave it
+    message: >-
+      The sandbox is enabled but allowUnsandboxedCommands is not false (its default is true), so a command
+      can ask to run outside the sandbox.
+    fix: >-
+      Set allowUnsandboxedCommands to false and list the commands that must run outside in
+      excludedCommands.
+    mappings:
+      cwe: [CWE-250]
+
+  - id: AGENT-CLAUDE-WEAKER-NESTED-SANDBOX
+    kind: code
+    check: agent_setting
+    category: unsafe_configuration
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: The Claude agent uses the weaker nested sandbox
+    message: >-
+      enableWeakerNestedSandbox is on: the SDK documents it as reducing security, for unprivileged Docker
+      environments.
+    fix: >-
+      Run the agent where the full sandbox works, or isolate the container it runs in.
+    mappings:
+      cwe: [CWE-250]
+
+  - id: AGENT-CLAUDE-SANDBOX-DOCKER-SOCKET
+    kind: code
+    check: agent_setting
+    category: unsafe_configuration
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: The Claude agent's sandbox can reach the Docker socket
+    message: >-
+      The sandbox's allowUnixSockets includes the Docker socket. A command that reaches it can start
+      containers with the host's privileges.
+    fix: >-
+      Remove the Docker socket from allowUnixSockets.
+    mappings:
+      cwe: [CWE-250]
+
+  - id: AGENT-CLAUDE-ALL-SKILLS
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S4
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent]
+    title: The Claude agent enables every skill it finds
+    message: >-
+      skills is set to all: every skill discovered in the settings sources is enabled, including ones
+      added later to the directory.
+    fix: >-
+      List the skills the agent needs.
+
+  - id: AGENT-CLAUDE-CALLBACK-NEVER-ASKED
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: The Claude agent's approval callback is never called
+    message: >-
+      The agent sets a can_use_tool callback and runs in bypassPermissions mode, in which the callback is
+      not invoked: the approval it implements does not happen.
+    fix: >-
+      Use the default mode so the callback decides, or remove the callback.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-CLAUDE-SUBAGENT-WIDER-MODE
+    kind: code
+    check: agent_subagent_wider_mode
+    category: excessive_actions
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: A Claude sub-agent asks for less approval than its parent
+    message: >-
+      This sub-agent's permission mode approves more without asking than the mode of the agent that
+      delegates to it.
+    fix: >-
+      Give the sub-agent the parent's mode or a narrower one.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-TOOL-APPROVAL-ABSENT
+    kind: code
+    check: agent_tool_approval_absent
+    category: excessive_actions
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_tool]
+    title: A tool that acts runs without approval
+    message: >-
+      This tool changes something outside the agent and runs without a person approving each call: the
+      framework's approval for it is off by default and no agent that holds it adds one. The severity
+      follows what the tool can do.
+    fix: >-
+      Turn on the tool's approval setting, or add the framework's human-in-the-loop step for it.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-TOOL-APPROVAL-DISABLED
+    kind: code
+    check: agent_tool_approval_disabled
+    category: excessive_actions
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_tool]
+    title: Approval is switched off on a tool that acts
+    message: >-
+      This tool changes something outside the agent and its approval setting is explicitly off, and no
+      agent that holds it adds one. The severity follows what the tool can do.
+    fix: >-
+      Turn the tool's approval setting on, or add the framework's human-in-the-loop step for it.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-SHELL-TOOL-ON-HOST
+    kind: code
+    check: agent_shell_tool_on_host
+    category: unsafe_configuration
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_tool]
+    title: A tool runs commands or code on the host
+    message: >-
+      This tool runs shell commands or code on the machine the agent runs on. No isolation is declared in
+      code; isolation the deployment adds is not visible here.
+    fix: >-
+      Use the framework's container or remote execution backend for this tool, or run the agent in an
+      isolated container.
+    mappings:
+      cwe: [CWE-78, CWE-250]
+
+  - id: AGENT-MCP-UNFILTERED-WITHOUT-APPROVAL
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S4
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [mcp_server]
+    title: Every tool of an MCP server runs without approval
+    message: >-
+      The agent connects to this MCP server with no tool filter and no approval, so every tool the server
+      offers, now or later, runs without a prompt.
+    fix: >-
+      Pass a tool filter with the tools the agent needs, and require approval for those that act.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-HOSTED-MCP-NEVER-ASKS
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [mcp_server]
+    title: A hosted MCP tool never asks for approval
+    message: >-
+      The hosted MCP tool sets require_approval to never: every call to the remote server's tools runs
+      without a prompt.
+    fix: >-
+      Set require_approval to always, or list the tools that may run without it.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-STEP-LIMIT-UNBOUNDED
+    kind: code
+    check: agent_setting
+    category: agent_code_weakness
+    severity: S4
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent, agent_component]
+    title: The agent has no effective step limit
+    message: >-
+      The agent's step or turn limit is set to none or to 1,000 or more, so a loop of tool calls runs
+      until something else stops it.
+    fix: >-
+      Set a step limit that fits the task.
+
+  - id: AGENT-HOST-SANDBOX-CLASS
+    kind: code
+    check: agent_setting
+    category: unsafe_configuration
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_component]
+    title: A class named like a sandbox runs commands on the host
+    message: >-
+      This execution environment's name suggests a sandbox, but it runs commands directly on the host: no
+      isolation is declared in code.
+    fix: >-
+      Use the framework's container or remote sandbox, or set the class's isolation option.
+    mappings:
+      cwe: [CWE-250]
+
+  - id: AGENT-CODE-EXECUTOR-ON-HOST
+    kind: code
+    check: agent_setting
+    category: unsafe_configuration
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_component]
+    title: Model-written code runs on the host
+    message: >-
+      This code executor runs the code a model writes in the agent's own process or machine. No isolation
+      is declared in code.
+    fix: >-
+      Use the framework's container or remote code executor.
+    mappings:
+      cwe: [CWE-94, CWE-250]
+
+  - id: AGENT-LOCAL-PYTHON-EXECUTOR
+    kind: code
+    check: agent_setting
+    category: unsafe_configuration
+    severity: S3
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent]
+    title: The code agent runs model-written Python in a local interpreter
+    message: >-
+      The code agent uses the local executor (the default): a restricted Python interpreter in the agent's
+      process, not an operating-system sandbox.
+    fix: >-
+      Set executor_type to docker, e2b, modal or blaxel.
+    mappings:
+      cwe: [CWE-94]
+
+  - id: AGENT-DANGEROUS-IMPORTS-AUTHORIZED
+    kind: code
+    check: agent_setting
+    category: unsafe_configuration
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: The code agent may import modules that reach the system
+    message: >-
+      additional_authorized_imports lets model-written code import every module or one that runs
+      processes, opens sockets or loads code, which removes the interpreter's restriction.
+    fix: >-
+      Authorise only the pure-computation modules the task needs.
+    mappings:
+      cwe: [CWE-94]
+
+  - id: AGENT-REMOTE-CODE-TRUSTED
+    kind: code
+    check: agent_setting
+    category: supply_chain
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_tool, agent_component, mcp_server]
+    title: A tool is loaded from a hub with remote code trusted
+    message: >-
+      trust_remote_code is on: the code the hub repository holds when the agent starts runs in the agent's
+      process.
+    fix: >-
+      Copy the tool into the repository and review it, or pin the repository to a commit and keep
+      trust_remote_code off.
+    mappings:
+      cwe: [CWE-494, CWE-829]
+
+  - id: AGENT-TOOLS-LOADED-FROM-DIRECTORY
+    kind: code
+    check: agent_setting
+    category: supply_chain
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: The agent loads every tool file it finds in a directory
+    message: >-
+      load_tools_from_directory is on: any Python file placed in the tools directory becomes a tool, and
+      is reloaded when it changes.
+    fix: >-
+      Pass the agent its tools explicitly.
+    mappings:
+      cwe: [CWE-829]
+
+  - id: AGENT-FILE-TOOLKIT-UNROOTED
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_component]
+    title: The file toolkit is not confined to a folder
+    message: >-
+      The file management toolkit has no root_dir, so its read, write and delete tools reach every path
+      the process can.
+    fix: >-
+      Set root_dir to the folder the agent should work in.
+    mappings:
+      cwe: [CWE-250]
+
+  - id: AGENT-BASH-POLICY-ALLOWS-ALL
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent_component]
+    title: The bash tool's policy allows every command
+    message: >-
+      The bash tool policy allows every command prefix (its default is *), so the tool runs any command
+      the model writes.
+    fix: >-
+      List the command prefixes the agent needs.
+    mappings:
+      cwe: [CWE-78]
+
+  - id: AGENT-CODE-AGENT-WITHOUT-APPROVAL
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: A code-executing agent runs code without approval
+    message: >-
+      This agent executes the code it is given and has no approval function, so code runs without a person
+      seeing it.
+    fix: >-
+      Pass an approval function, and run the executor in a container.
+    mappings:
+      cwe: [CWE-94, CWE-862]
+
+  - id: AGENT-CREWAI-CODE-EXECUTION
+    kind: code
+    check: agent_setting
+    category: unsafe_configuration
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: The CrewAI agent executes code
+    message: >-
+      allow_code_execution is on. The option is deprecated in current CrewAI; in the versions that honour
+      it, the agent runs the code it writes.
+    fix: >-
+      Remove allow_code_execution and give the agent a sandboxed code tool.
+    mappings:
+      cwe: [CWE-94]
+
+  - id: AGENT-CREWAI-UNSAFE-CODE-MODE
+    kind: code
+    check: agent_setting
+    category: unsafe_configuration
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: The CrewAI agent executes code outside a container
+    message: >-
+      code_execution_mode is unsafe: the code the agent writes runs directly on the host instead of in
+      Docker.
+    fix: >-
+      Use the safe mode, which runs code in Docker, or remove code execution.
+    mappings:
+      cwe: [CWE-94, CWE-250]
+
+  - id: AGENT-BLANKET-TOOL-APPROVAL
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: Every tool call is approved in advance
+    message: >-
+      toolApproval is set to approved for every tool, so no call asks a person.
+    fix: >-
+      Map the tools that act to user-approval.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-APPROVAL-SETTING-IGNORED
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [agent]
+    title: An approval setting this framework version does not read
+    message: >-
+      The code sets an approval option that the framework version in use does not have, so its tools run
+      without the approval the code intends.
+    fix: >-
+      Use the approval setting of the version in use (for AI SDK 6, needsApproval on each tool), or
+      upgrade.
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-APPROVAL-SETTING-DEPRECATED
+    kind: code
+    check: agent_setting
+    category: excessive_actions
+    severity: S5
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent_tool]
+    title: An approval setting is deprecated in this framework version
+    message: >-
+      The tool's approval is set through an option the framework version in use deprecates. It still works
+      today; it may stop working on upgrade.
+    fix: >-
+      Move the approval to the setting the version documents.
+
+  - id: AGENT-DEPRECATED-CONSTRUCT
+    kind: code
+    check: agent_setting
+    category: agent_code_weakness
+    severity: S5
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent, agent_tool, mcp_server, mcp_server_code, agent_component]
+    title: The code uses an API the framework version deprecates or removed
+    message: >-
+      This construct is deprecated or removed in the framework version the manifests give, so what the
+      code declares here may not be what runs.
+    fix: >-
+      Move to the construct the version documents.
+    mappings:
+      cwe: [CWE-1104]
+
+  - id: AGENT-MCP-PLAIN-HTTP
+    kind: code
+    check: agent_setting
+    category: unsafe_configuration
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [mcp_server]
+    title: The agent reaches an MCP server over plain HTTP
+    message: >-
+      The MCP server's address is plain HTTP on a host other than this machine, so its tools and their
+      answers can be read or changed in transit.
+    fix: >-
+      Use https.
+    mappings:
+      cwe: [CWE-345]
+
+  - id: AGENT-UNBOUNDED-MODEL-LOOP
+    kind: code
+    check: agent_unbounded_model_loop
+    category: agent_code_weakness
+    severity: S4
+    max_level: 2
+    maturity: warn
+    applies_to:
+      components: [agent_code]
+    title: A model is called in a loop with no way out
+    message: >-
+      A while True loop calls a model and has no break, return or raise inside it, so it repeats until
+      something outside stops it.
+    fix: >-
+      Bound the loop with a step count or a time limit.
+
+  - id: AGENT-TOOL-CONSENT-BYPASSED
+    kind: pattern
+    category: excessive_actions
+    severity: S2
+    max_level: 1
+    maturity: enforce
+    applies_to:
+      files: [script, config, other]
+    title: Tool consent prompts are switched off
+    message: >-
+      This line sets BYPASS_TOOL_CONSENT to true, which removes the confirmation that Strands tools
+      (shell, file writing, AWS calls, Python execution) ask for before they act.
+    fix: Remove BYPASS_TOOL_CONSENT, or gate the tools that act with an approval hook.
+    patterns:
+      - (?i)\bBYPASS_TOOL_CONSENT["']?\s*(?:\]\s*)?[=:]\s*["']?(?:true|1|yes)\b
+    mappings:
+      cwe: [CWE-862]
+
+  - id: AGENT-DANGEROUS-OPTION-ENABLED
+    kind: pattern
+    category: unsafe_configuration
+    severity: S2
+    max_level: 1
+    maturity: enforce
+    applies_to:
+      files: [script]
+    title: A framework option named dangerous is turned on
+    message: >-
+      This line turns on a LangChain option the framework names dangerous (allow_dangerous_requests,
+      allow_dangerous_tools, allow_dangerous_code or allow_dangerous_deserialization): the tools or
+      chains it enables send requests, run code or load objects the model or the data chooses.
+    fix: Remove the option, or confine what the enabled tools can reach and run them in a sandbox.
+    patterns:
+      - \ballow_dangerous_(?:requests|tools|code|deserialization)\s*=\s*True\b
+    mappings:
+      cwe: [CWE-94, CWE-502]

@@ -1,0 +1,245 @@
+# Agent frameworks and the MCP SDKs the agent-code scanner recognises (MartianSecurity/martian-notes#489).
+#
+# Each framework names the packages that install it, the import roots that use it, whether it is
+# maintained, and its rule sets: the version ranges in which the API the rules read changed. The
+# first rule set whose range holds the detected version is chosen. Facts come from the agent code
+# research note of 15 November 2026 (research_notes/Scanner gaps and architecture/agent_code_scanning.md,
+# section 2.1) and from the SDK sources listed in data/symbols.json.
+#
+# ambiguous_imports: import roots another project could also use (a repository's own `agents`
+# package). Code is attributed to the framework through such a root only when a manifest in the
+# scan declares one of its packages.
+
+[[framework]]
+id = "claude-agent-sdk"
+name = "Claude Agent SDK"
+packages = ["pypi:claude-agent-sdk", "npm:@anthropic-ai/claude-agent-sdk"]
+imports = ["claude_agent_sdk", "@anthropic-ai/claude-agent-sdk"]
+status = "maintained"
+
+[[framework]]
+id = "openai-agents"
+name = "OpenAI Agents SDK"
+packages = ["pypi:openai-agents", "npm:@openai/agents", "npm:@openai/agents-core", "npm:@openai/agents-openai"]
+imports = ["agents", "@openai/agents", "@openai/agents-core", "@openai/agents-openai"]
+ambiguous_imports = ["agents"]
+status = "maintained"
+
+[[framework]]
+id = "langchain"
+name = "LangChain"
+packages = [
+    "pypi:langchain",
+    "pypi:langchain-core",
+    "pypi:langchain-community",
+    "pypi:langchain-experimental",
+    "pypi:langchain-mcp-adapters",
+]
+imports = ["langchain", "langchain_core", "langchain_community", "langchain_experimental", "langchain_mcp_adapters"]
+status = "maintained"
+
+[[framework.rule_sets]]
+id = "langchain-1"
+versions = ">=1"
+note = "create_agent with middleware (HumanInTheLoopMiddleware, ShellToolMiddleware) is the agent factory."
+
+[[framework.rule_sets]]
+id = "langchain-0"
+versions = "<1"
+note = "AgentExecutor and initialize_agent; no agent middleware."
+
+[[framework]]
+id = "langgraph"
+name = "LangGraph"
+packages = ["pypi:langgraph", "pypi:langgraph-prebuilt"]
+imports = ["langgraph"]
+status = "maintained"
+
+[[framework.rule_sets]]
+id = "langgraph-1"
+versions = ">=1"
+note = "create_react_agent is deprecated in favour of langchain.agents.create_agent."
+
+[[framework.rule_sets]]
+id = "langgraph-0"
+versions = "<1"
+note = "create_react_agent is the prebuilt agent factory."
+
+[[framework]]
+id = "deepagents"
+name = "Deep Agents"
+packages = ["pypi:deepagents"]
+imports = ["deepagents"]
+status = "maintained"
+
+[[framework]]
+id = "crewai"
+name = "CrewAI"
+packages = ["pypi:crewai", "pypi:crewai-tools"]
+imports = ["crewai", "crewai_tools"]
+status = "maintained"
+
+[[framework]]
+id = "autogen"
+name = "AutoGen"
+packages = ["pypi:autogen-agentchat", "pypi:autogen-ext", "pypi:autogen-core"]
+imports = ["autogen_agentchat", "autogen_ext", "autogen_core"]
+status = "archived"
+status_note = "Microsoft archived AutoGen and no longer provides bug or security fixes (AutoGen README); its successor is the Microsoft Agent Framework."
+
+[[framework]]
+id = "microsoft-agent-framework"
+name = "Microsoft Agent Framework"
+packages = ["pypi:agent-framework", "pypi:agent-framework-core"]
+imports = ["agent_framework"]
+status = "maintained"
+
+[[framework]]
+id = "google-adk"
+name = "Google Agent Development Kit"
+packages = ["pypi:google-adk"]
+imports = ["google.adk"]
+status = "maintained"
+
+[[framework]]
+id = "pydantic-ai"
+name = "Pydantic AI"
+packages = ["pypi:pydantic-ai", "pypi:pydantic-ai-slim"]
+imports = ["pydantic_ai"]
+status = "maintained"
+
+[[framework.rule_sets]]
+id = "pydantic-ai-2"
+versions = ">=2"
+note = "MCP servers are MCPToolset; MCPServerStdio and its siblings were removed in 2.0.0."
+
+[[framework.rule_sets]]
+id = "pydantic-ai-1"
+versions = "<2"
+note = "MCP servers are MCPServerStdio, MCPServerSSE and MCPServerStreamableHTTP."
+
+[[framework]]
+id = "vercel-ai-sdk"
+name = "Vercel AI SDK"
+packages = ["npm:ai", "npm:@ai-sdk/mcp"]
+imports = ["ai", "@ai-sdk/mcp", "@ai-sdk/provider-utils"]
+version_package = "npm:ai"
+status = "maintained"
+
+[[framework.rule_sets]]
+id = "vercel-ai-7"
+versions = ">=7"
+note = "Approval is toolApproval on generateText, streamText and ToolLoopAgent; needsApproval on tool() is deprecated."
+
+[[framework.rule_sets]]
+id = "vercel-ai-6"
+versions = "<7"
+note = "Approval is needsApproval on tool(); generateText has no toolApproval option."
+
+[[framework]]
+id = "mastra"
+name = "Mastra"
+packages = ["npm:@mastra/core", "npm:@mastra/mcp"]
+imports = ["@mastra/core", "@mastra/mcp"]
+status = "maintained"
+
+[[framework]]
+id = "llamaindex"
+name = "LlamaIndex"
+packages = ["pypi:llama-index", "pypi:llama-index-core", "pypi:llama-index-tools-mcp", "pypi:llama-index-tools-code-interpreter"]
+imports = ["llama_index"]
+status = "maintained"
+
+[[framework]]
+id = "strands"
+name = "Strands Agents"
+packages = ["pypi:strands-agents", "pypi:strands-agents-tools"]
+imports = ["strands", "strands_tools"]
+status = "maintained"
+
+[[framework]]
+id = "smolagents"
+name = "smolagents"
+packages = ["pypi:smolagents"]
+imports = ["smolagents"]
+status = "maintained"
+
+[[framework]]
+id = "mcp-python-sdk"
+name = "MCP Python SDK"
+packages = ["pypi:mcp"]
+imports = ["mcp"]
+status = "maintained"
+
+[[framework.rule_sets]]
+id = "mcp-python-2"
+versions = ">=2"
+note = "The server class is MCPServer in mcp.server.mcpserver; mcp.server.fastmcp is gone."
+
+[[framework.rule_sets]]
+id = "mcp-python-1"
+versions = "<2"
+note = "The server class is FastMCP in mcp.server.fastmcp."
+
+[[framework]]
+id = "fastmcp"
+name = "FastMCP"
+packages = ["pypi:fastmcp", "pypi:fastmcp-slim"]
+imports = ["fastmcp"]
+status = "maintained"
+
+[[framework]]
+id = "mcp-typescript-sdk"
+name = "MCP TypeScript SDK"
+packages = ["npm:@modelcontextprotocol/sdk", "npm:@modelcontextprotocol/server", "npm:@modelcontextprotocol/client"]
+imports = ["@modelcontextprotocol/sdk", "@modelcontextprotocol/server", "@modelcontextprotocol/client"]
+status = "maintained"
+
+[[framework.rule_sets]]
+id = "mcp-typescript-2"
+versions = ">=2"
+note = "Split into @modelcontextprotocol/server and /client; DNS-rebinding protection moved to middleware."
+
+[[framework.rule_sets]]
+id = "mcp-typescript-1"
+versions = "<2"
+note = "One package, @modelcontextprotocol/sdk; enableDnsRebindingProtection on the HTTP transport, off by default."
+
+# Model provider SDKs. Not agent frameworks: their calls are where model output comes from
+# (MartianSecurity/martian-notes#496), and a file that calls one is read as agent code.
+[[provider]]
+id = "openai"
+imports = ["openai"]
+
+[[provider]]
+id = "anthropic"
+imports = ["anthropic"]
+
+[[provider]]
+id = "litellm"
+imports = ["litellm"]
+
+[[provider]]
+id = "google-genai"
+imports = ["google.genai", "google.generativeai", "@google/genai"]
+
+[[provider]]
+id = "aws-bedrock"
+imports = ["boto3", "@aws-sdk/client-bedrock-runtime"]
+requires_text = "bedrock-runtime"
+
+[[provider]]
+id = "mistral"
+imports = ["mistralai", "@mistralai/mistralai"]
+
+[[provider]]
+id = "cohere"
+imports = ["cohere", "cohere-ai"]
+
+[[provider]]
+id = "ollama"
+imports = ["ollama"]
+
+[[provider]]
+id = "openai-node"
+imports = ["openai", "@anthropic-ai/sdk"]

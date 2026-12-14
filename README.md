@@ -1,15 +1,32 @@
 # Martian SDK
 
-The Python SDK and CLI for **Martian Protect**: security evals and adversarial
-red teaming for AI agents, runnable from code and from CI.
+The Python SDK and CLI for **Martian Protect**: Evals, Red Team and local
+MCP, skill and plugin scanning. Run from Python, the CLI or CI.
+
+## Start the local UI
+
+Use Python 3.12 or later in a fresh virtual environment.
+
+```bash
+pip install martian-sdk
+martian ui
+```
+
+Open **Scanner → Scans → New scan** to try the local example. The same
+interface includes Evals and Red Team. The default address is
+`http://127.0.0.1:7600/`.
+
+## Scan an add-on locally
+
+From a checkout with the SDK installed, run `martian scan examples/scanner/notes --format text`.
+This reads the plugin without running it. See [Scanner](docs/scanner.md) for
+the local dashboard with optional Bedrock GLM review, Python API, network options and CI exit codes.
 
 ## Run an evaluation without a key
 
-From a checkout that includes this quickstart, install the Evals extra in a clean
-Python 3.12 environment. The example creates a new folder and runs entirely locally.
+With the SDK installed, create a new folder and run the example locally.
 
 ```bash
-python -m pip install '.[evals]'
 martian evals init routing --example routing
 martian evals validate routing/evals.yaml
 martian evals run routing/evals.yaml
@@ -32,7 +49,7 @@ test `validateStatus: 'status >= 200 && status < 300'` in the source suite.
 No Martian account is needed for local evals. Install, write one suite file, run it:
 
 ```bash
-python -m pip install 'martian-sdk[evals]'
+python -m pip install martian-sdk
 martian evals run evals.yaml
 ```
 

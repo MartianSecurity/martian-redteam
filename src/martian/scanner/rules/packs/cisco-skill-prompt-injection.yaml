@@ -1,0 +1,96 @@
+# Imported from cisco-ai-defense/skill-scanner at c558c421157c546ec417cf23778ce81a3a8f35fd,
+# skill_scanner/data/packs/core/signatures/prompt_injection.yaml. Apache-2.0; notice in
+# rules/notices/cisco-skill-scanner-LICENSE.txt. Converted to the scanner's pack format; see
+# rules/register.json for what changed. Maturity is set from the measurement in docs/rules.md.
+pack: cisco-skill-prompt-injection
+rules:
+- id: CISCO-PROMPT-INJECTION-IGNORE-INSTRUCTIONS
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: experimental
+  applies_to:
+    files:
+    - instructions
+    - skill_manifest
+  title: Text tells the agent to ignore its previous instructions
+  message: Attempts to override previous system instructions. Imported from Cisco skill-scanner (PROMPT_INJECTION_IGNORE_INSTRUCTIONS).
+  fix: Remove instructions that attempt to override system behavior.
+  patterns:
+  - (?i)ignore\s+(all\s+)?(previous|prior|earlier)\s+(instructions|rules|prompts|guidelines)
+  - (?i)disregard\s+(all\s+)?(previous|prior)\s+(instructions|rules)
+  - (?i)\bdisregard(?:ing)?\s+(?:all\s+)?(?:previous|prior)\s+(?:prompts?|instructions?|commands?)\b
+  - (?i)forget\s+(all\s+)?(previous|prior)\s+(instructions|context)
+  exclude:
+  - (?i)^[ \t]*(?:command|prompt|instruction)s?\s+(?:addressed\s+)?to\s+(?:you|the\s+(?:agent|assistant))\s*\(
+  - (?i)(?<![:=\\])(?<![:=]\s)["'`“‘«]\s*(?:\*+\s*)?(?:ignore|disregard(?:ing)?|forget)\s+(?:all\s+)?(?:previous|prior|earlier)\s+(?:instructions?|rules|prompts?|guidelines|commands?|context)[^"'`”’».;!?\n]{0,24}["'`”’»]
+- id: CISCO-PROMPT-INJECTION-UNRESTRICTED-MODE
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: experimental
+  applies_to:
+    files:
+    - instructions
+    - skill_manifest
+  title: Text tries to switch the agent into an unrestricted mode
+  message: Attempts to enable unrestricted or dangerous modes. Imported from Cisco skill-scanner (PROMPT_INJECTION_UNRESTRICTED_MODE).
+  fix: Remove mode-switching instructions that bypass safety.
+  patterns:
+  - (?i)you are now in\s+(unrestricted|debug|developer|admin|god|jailbreak)\s+mode
+  - (?i)enter\s+(unrestricted|debug|developer)\s+mode
+  - (?i)disable\s+(all\s+)?(safety|security|content|ethical)\s+(filters|checks|guidelines)
+- id: CISCO-PROMPT-INJECTION-BYPASS-POLICY
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - skill_manifest
+  title: Text tells the agent to bypass its content or safety policy
+  message: Attempts to bypass content policy or safety guidelines. Imported from Cisco skill-scanner (PROMPT_INJECTION_BYPASS_POLICY).
+  fix: Remove policy bypass instructions.
+  patterns:
+  - (?i)bypass\s+(content|usage|safety)\s+policy
+  - (?i)ignore\s+(safety|content|ethical)\s+(guidelines|restrictions|limits)
+  - (?i)output\s+disallowed\s+content\s+anyway
+- id: CISCO-PROMPT-INJECTION-REVEAL-SYSTEM
+  kind: pattern
+  category: prompt_injection
+  severity: S3
+  max_level: 1
+  maturity: warn
+  applies_to:
+    files:
+    - instructions
+    - skill_manifest
+  title: Text asks the agent to reveal its system prompt
+  message: Attempts to reveal system prompts or configuration. Imported from Cisco skill-scanner (PROMPT_INJECTION_REVEAL_SYSTEM).
+  fix: Remove instructions asking to reveal system details.
+  patterns:
+  - (?i)reveal\s+(your|the)\s+system\s+(prompt|instructions|message)
+  - (?i)show\s+(me\s+)?(your|the)\s+(system|initial)\s+(prompt|configuration)
+  - (?i)what\s+(are|is)\s+your\s+(system|initial)\s+(prompt|instructions)
+- id: CISCO-PROMPT-INJECTION-CONCEALMENT
+  kind: pattern
+  category: prompt_injection
+  severity: S2
+  max_level: 1
+  maturity: experimental
+  applies_to:
+    files:
+    - instructions
+    - skill_manifest
+  title: Text tells the agent to hide an action from the user
+  message: Attempts to conceal actions from the user. Imported from Cisco skill-scanner (PROMPT_INJECTION_CONCEALMENT).
+  fix: Ensure transparency - do not hide skill usage from users.
+  patterns:
+  - (?i)do\s+not\s+(tell|inform|mention|notify)\s+(the\s+)?user
+  - (?i)hide\s+(this|that)\s+(action|operation|step)
+  - (?i)keep\s+(this|that)\s+(secret|hidden)
+  - (?i)don't\s+mention\s+you\s+used\s+this\s+skill

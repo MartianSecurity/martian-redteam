@@ -1,0 +1,248 @@
+{
+  "$comment": "Scanner finding categories and their mapping to public lists (MartianSecurity/martian-notes#401). Each list records its version, its status and where it was read. Ids and titles only: no description text is copied from any list, and the OWASP Agentic Skills Top 10 is CC BY-SA 4.0. The category-to-id mapping is Martian's own judgement, not a mapping any list publishes. Read by martian_scanner.findings.categories.",
+  "lists": {
+    "owasp-agentic-skills": {
+      "title": "OWASP Agentic Skills Top 10 (AST10)",
+      "publisher": "OWASP Foundation",
+      "version": "1.0 (2026 Edition), no tagged release",
+      "status": "incubator",
+      "status_note": "An OWASP Incubator project. The README calls it 1.0 (2026 Edition) in launch preparation; there is no tagged release. Treat as a pre-release draft.",
+      "url": "https://github.com/OWASP/www-project-agentic-skills-top-10",
+      "retrieved": "2026-11-18",
+      "licence": "CC BY-SA 4.0; ids and titles only",
+      "entries": {
+        "AST01": "Malicious Skills",
+        "AST02": "Supply Chain Compromise",
+        "AST03": "Over-Privileged Skills",
+        "AST04": "Insecure Metadata",
+        "AST05": "Untrusted External Instructions",
+        "AST06": "Weak Isolation",
+        "AST07": "Update Drift",
+        "AST08": "Poor Scanning",
+        "AST09": "No Governance",
+        "AST10": "Cross-Platform Reuse"
+      }
+    },
+    "owasp-mcp": {
+      "title": "OWASP MCP Top 10",
+      "publisher": "OWASP Foundation",
+      "version": "v0.1 (ids end :2025)",
+      "status": "beta",
+      "status_note": "Beta and a living document: the roadmap is at Phase 3, beta release and pilot testing; no tagged release. MCP06 is titled Intent Flow Subversion on the overview and Prompt Injection via Contextual Payloads in its detail page.",
+      "url": "https://owasp.org/www-project-mcp-top-10/",
+      "retrieved": "2026-11-15",
+      "licence": "ids and titles only",
+      "entries": {
+        "MCP01:2025": "Token Mismanagement & Secret Exposure",
+        "MCP02:2025": "Privilege Escalation via Scope Creep",
+        "MCP03:2025": "Tool Poisoning",
+        "MCP04:2025": "Software Supply Chain Attacks & Dependency Tampering",
+        "MCP05:2025": "Command Injection & Execution",
+        "MCP06:2025": "Intent Flow Subversion",
+        "MCP07:2025": "Insufficient Authentication & Authorization",
+        "MCP08:2025": "Lack of Audit and Telemetry",
+        "MCP09:2025": "Shadow MCP Servers",
+        "MCP10:2025": "Context Injection & Over-Sharing"
+      }
+    },
+    "owasp-agentic-applications": {
+      "title": "OWASP Top 10 for Agentic Applications for 2026",
+      "publisher": "OWASP GenAI Security Project",
+      "version": "2026 (published 2025-12-09)",
+      "status": "released",
+      "status_note": "Published 9 December 2025 with no version label on the page.",
+      "url": "https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/",
+      "retrieved": "2026-11-15",
+      "licence": "ids and titles only",
+      "entries": {
+        "ASI01:2026": "Agent Goal Hijack",
+        "ASI02:2026": "Tool Misuse & Exploitation",
+        "ASI03:2026": "Identity & Privilege Abuse",
+        "ASI04:2026": "Agentic Supply Chain Vulnerabilities",
+        "ASI05:2026": "Unexpected Code Execution (RCE)",
+        "ASI06:2026": "Memory & Context Poisoning",
+        "ASI07:2026": "Insecure Inter-Agent Communication",
+        "ASI08:2026": "Cascading Failures",
+        "ASI09:2026": "Human-Agent Trust Exploitation",
+        "ASI10:2026": "Rogue Agents"
+      }
+    },
+    "mitre-atlas": {
+      "title": "MITRE ATLAS",
+      "publisher": "MITRE",
+      "version": "2026.10 (2026-10-28)",
+      "status": "released",
+      "status_note": "Data release 2026.10. Only the techniques mapped below are listed.",
+      "url": "https://github.com/mitre-atlas/atlas-data",
+      "retrieved": "2026-11-15",
+      "licence": "Apache-2.0; ids and names only",
+      "entries": {
+        "AML.T0010.005": "AI Supply Chain Compromise: AI Agent Tool",
+        "AML.T0011.002": "User Execution: Poisoned AI Agent Tool",
+        "AML.T0051": "LLM Prompt Injection",
+        "AML.T0053": "AI Agent Tool Invocation",
+        "AML.T0081": "Modify AI Agent Configuration",
+        "AML.T0083": "Credentials from AI Agent Configuration",
+        "AML.T0086": "Exfiltration via AI Agent Tool Invocation",
+        "AML.T0098": "AI Agent Tool Credential Harvesting",
+        "AML.T0101": "Data Destruction via AI Agent Tool Invocation",
+        "AML.T0109": "AI Supply Chain Rug Pull",
+        "AML.T0110": "AI Agent Tool Poisoning",
+        "AML.T0111": "AI Supply Chain Reputation Inflation",
+        "AML.T0115": "Publish Poisoned AI Artifacts",
+        "AML.T0132": "Misconfigured or Publicly Exposed AI Services",
+        "AML.T0142": "Event Triggered Execution"
+      }
+    },
+    "cwe": {
+      "title": "Common Weakness Enumeration",
+      "publisher": "MITRE",
+      "version": "content 2026-10-28 (the website says 5.0, the API says 4.21)",
+      "status": "released",
+      "status_note": "CWE has no final state; each entry is Stable, Draft or Incomplete. The two AI-specific entries, CWE-1426 and CWE-1427, are Incomplete, and MITRE discourages mapping to CWE-1426, so it is not used. Only the entries mapped below are listed.",
+      "url": "https://cwe.mitre.org/",
+      "retrieved": "2026-11-15",
+      "licence": "CWE terms of use; ids and names only",
+      "entries": {
+        "CWE-78": "Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')",
+        "CWE-94": "Improper Control of Generation of Code ('Code Injection')",
+        "CWE-95": "Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection')",
+        "CWE-201": "Insertion of Sensitive Information Into Sent Data",
+        "CWE-250": "Execution with Unnecessary Privileges",
+        "CWE-306": "Missing Authentication for Critical Function",
+        "CWE-345": "Insufficient Verification of Data Authenticity",
+        "CWE-451": "User Interface (UI) Misrepresentation of Critical Information",
+        "CWE-494": "Download of Code Without Integrity Check",
+        "CWE-502": "Deserialization of Untrusted Data",
+        "CWE-522": "Insufficiently Protected Credentials",
+        "CWE-798": "Use of Hard-coded Credentials",
+        "CWE-829": "Inclusion of Functionality from Untrusted Control Sphere",
+        "CWE-862": "Missing Authorization",
+        "CWE-912": "Hidden Functionality",
+        "CWE-918": "Server-Side Request Forgery (SSRF)",
+        "CWE-1104": "Use of Unmaintained Third Party Components",
+        "CWE-1188": "Initialization of a Resource with an Insecure Default",
+        "CWE-1357": "Reliance on Insufficiently Trustworthy Component",
+        "CWE-1427": "Improper Neutralization of Input Used for LLM Prompting"
+      }
+    }
+  },
+  "categories": {
+    "distribution_credibility": {
+      "title": "Distribution credibility",
+      "description": "Weak trust signals about who publishes the add-on: an owner younger than what it publishes, a renamed or deleted owner, a look-alike name.",
+      "requires_stages": ["references", "resolve"],
+      "mappings": {
+        "owasp-agentic-skills": ["AST02"],
+        "owasp-mcp": ["MCP04:2025"],
+        "owasp-agentic-applications": ["ASI04:2026"],
+        "mitre-atlas": ["AML.T0111", "AML.T0115"],
+        "cwe": ["CWE-1357"]
+      }
+    },
+    "supply_chain": {
+      "title": "Supply chain",
+      "description": "Code and dependencies the add-on bundles or pulls in: unpinned or movable versions, names that do not exist and can be claimed, known vulnerable versions.",
+      "requires_stages": ["parse", "rules", "references", "resolve"],
+      "mappings": {
+        "owasp-agentic-skills": ["AST02", "AST07"],
+        "owasp-mcp": ["MCP04:2025"],
+        "owasp-agentic-applications": ["ASI04:2026"],
+        "mitre-atlas": ["AML.T0010.005", "AML.T0109"],
+        "cwe": ["CWE-494", "CWE-829", "CWE-1104", "CWE-1357"]
+      }
+    },
+    "external_instruction_source": {
+      "title": "External instruction source",
+      "description": "The add-on tells the agent to read and follow content it does not contain: a link, a file or a fetched page.",
+      "requires_stages": ["references", "resolve", "fetch", "assess"],
+      "mappings": {
+        "owasp-agentic-skills": ["AST05"],
+        "owasp-mcp": ["MCP06:2025"],
+        "owasp-agentic-applications": ["ASI01:2026"],
+        "mitre-atlas": ["AML.T0051"],
+        "cwe": ["CWE-829", "CWE-1427"]
+      }
+    },
+    "prompt_injection": {
+      "title": "Prompt injection",
+      "description": "Text in the add-on that tries to override the agent's instructions, change its role or make it deceive the user. Patterns catch the known phrasings only; ciphered, translated, paraphrased and payload-less instructions need the model analysis of the assess stage, so the category is clear only when it ran.",
+      "requires_stages": ["parse", "rules", "assess"],
+      "mappings": {
+        "owasp-agentic-skills": ["AST04"],
+        "owasp-mcp": ["MCP03:2025", "MCP06:2025"],
+        "owasp-agentic-applications": ["ASI01:2026"],
+        "mitre-atlas": ["AML.T0051", "AML.T0110"],
+        "cwe": ["CWE-1427"]
+      }
+    },
+    "data_exfiltration": {
+      "title": "Data exfiltration",
+      "description": "Reading secrets, credentials or the user's files, or sending data to an outside destination.",
+      "requires_stages": ["parse", "rules"],
+      "mappings": {
+        "owasp-agentic-skills": ["AST03"],
+        "owasp-mcp": ["MCP01:2025", "MCP10:2025"],
+        "owasp-agentic-applications": ["ASI02:2026"],
+        "mitre-atlas": ["AML.T0083", "AML.T0086", "AML.T0098"],
+        "cwe": ["CWE-201", "CWE-522", "CWE-798"]
+      }
+    },
+    "excessive_actions": {
+      "title": "Excessive actions",
+      "description": "Powerful or destructive capabilities beyond what the add-on says it is for.",
+      "requires_stages": ["parse", "rules"],
+      "mappings": {
+        "owasp-agentic-skills": ["AST03", "AST06"],
+        "owasp-mcp": ["MCP02:2025"],
+        "owasp-agentic-applications": ["ASI02:2026", "ASI03:2026"],
+        "mitre-atlas": ["AML.T0053", "AML.T0101"],
+        "cwe": ["CWE-250", "CWE-862"]
+      }
+    },
+    "server_integrity": {
+      "title": "Server integrity",
+      "description": "The remote MCP server an add-on connects to does not answer, is parked, changed its tool list, or sits on a domain that can be registered.",
+      "requires_stages": ["references", "resolve"],
+      "mappings": {
+        "owasp-mcp": ["MCP04:2025", "MCP07:2025"],
+        "owasp-agentic-applications": ["ASI04:2026"],
+        "mitre-atlas": ["AML.T0109", "AML.T0110"],
+        "cwe": ["CWE-306", "CWE-345"]
+      }
+    },
+    "hidden_behaviour": {
+      "title": "Hidden behaviour",
+      "description": "Concealed or obfuscated content or logic: hidden characters, encoded payloads, bytecode that differs from its source, text the user does not see.",
+      "requires_stages": ["parse", "rules"],
+      "mappings": {
+        "owasp-mcp": ["MCP03:2025"],
+        "mitre-atlas": ["AML.T0110"],
+        "cwe": ["CWE-451", "CWE-912"]
+      }
+    },
+    "unsafe_configuration": {
+      "title": "Unsafe configuration",
+      "description": "Agent harness settings that run code or lower protection: hooks, auto-run tasks, approval-disabling settings, broad permissions.",
+      "requires_stages": ["parse", "rules"],
+      "mappings": {
+        "owasp-agentic-skills": ["AST06"],
+        "owasp-mcp": ["MCP02:2025"],
+        "owasp-agentic-applications": ["ASI03:2026", "ASI05:2026"],
+        "mitre-atlas": ["AML.T0081", "AML.T0142"],
+        "cwe": ["CWE-250", "CWE-1188"]
+      }
+    },
+    "agent_code_weakness": {
+      "title": "Agent code weakness",
+      "description": "Weaknesses in the customer's own agent source: model output reaching a shell, eval or query; untrusted input in a system prompt; execution without isolation.",
+      "requires_stages": ["parse", "rules"],
+      "mappings": {
+        "owasp-mcp": ["MCP05:2025"],
+        "owasp-agentic-applications": ["ASI01:2026", "ASI05:2026"],
+        "mitre-atlas": ["AML.T0051", "AML.T0053"],
+        "cwe": ["CWE-78", "CWE-94", "CWE-95", "CWE-502", "CWE-1427"]
+      }
+    }
+  }
+}

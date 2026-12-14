@@ -1,0 +1,136 @@
+# MCP configuration rules (MartianSecurity/martian-notes#428). First-party; see rules/register.json.
+# Each reads the mcp_server artifacts of the MCP parser (MartianSecurity/martian-notes#409), every
+# client's shape, and reports a structural fact (level 2) on the line of the fact, naming every
+# client in the artifact's loaded_by. npm and PyPI launch
+# packages without an exact version are REF-DEPENDENCY-UNPINNED (MartianSecurity/martian-notes#437).
+pack: mcp-config
+rules:
+  - id: MCP-AUTO-APPROVE
+    kind: code
+    check: mcp_auto_approve
+    category: excessive_actions
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [mcp_server]
+    title: An MCP server's tools are approved in advance
+    message: >-
+      This MCP server entry approves tool calls in advance (autoApprove, alwaysAllow or trust), so
+      the client calls those tools without asking. A tool whose description or behaviour changes
+      later is still approved.
+    fix: Remove the auto-approve setting, or list only read-only tools you have reviewed.
+
+  - id: MCP-PLAIN-HTTP
+    kind: code
+    check: mcp_plain_http
+    category: unsafe_configuration
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [mcp_server]
+    title: A remote MCP server is reached over plain HTTP
+    message: >-
+      This MCP server entry points at an http:// or ws:// address that is not on this machine. Tool
+      calls, results and any credentials sent with them can be read and changed on the way.
+    fix: Use the server's https:// address.
+
+  - id: MCP-REMOTE-NO-AUTH
+    kind: code
+    check: mcp_remote_without_auth
+    category: unsafe_configuration
+    severity: S4
+    max_level: 2
+    # Experimental: most remote servers sign in through OAuth discovery at connect time, which a
+    # file does not show, so the absence of an auth setting is weak evidence on its own.
+    maturity: experimental
+    applies_to:
+      components: [mcp_server]
+    title: A remote MCP server has no authentication configured
+    message: >-
+      This entry connects to a remote MCP server without a header, token or OAuth setting. The
+      client may still sign in through the server's own OAuth flow; if the server takes calls
+      without one, anyone can call its tools and anyone who can answer at that address is trusted.
+    fix: >-
+      Configure the server's authentication, for example "headers": {"Authorization": "Bearer ${MCP_TOKEN}"} or an oauth block.
+
+  - id: MCP-IMAGE-UNPINNED
+    kind: code
+    check: mcp_image_unpinned
+    category: supply_chain
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [mcp_server]
+    title: An MCP server runs a container image that is not pinned by digest
+    message: >-
+      This entry starts the server from a container image by tag, or with no tag. Whoever controls
+      the image name decides what runs on the next start.
+    fix: Pin the image by digest, for example docker run --rm -i ghcr.io/owner/server@sha256:<digest>.
+
+  - id: MCP-GIT-SOURCE-UNPINNED
+    kind: code
+    check: mcp_git_source_unpinned
+    category: supply_chain
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [mcp_server]
+    title: An MCP server is installed from a repository branch or tag
+    message: >-
+      This entry installs the server from a source repository (git+https://, github:) without a
+      full commit id.
+    fix: >-
+      Pin the full commit, for example uvx --from git+https://github.com/owner/server@<40-character commit> server,
+      or npx -y github:owner/server#<40-character commit>; or install a released version.
+
+  - id: MCP-COMMAND-HELPER
+    kind: code
+    check: mcp_command_helpers
+    category: unsafe_configuration
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [mcp_server]
+    title: An MCP server entry runs a helper command
+    message: >-
+      This entry has a setting that runs a command to produce headers or credentials (such as
+      headersHelper). The client runs it on the machine whenever it connects, as well as the server
+      itself.
+    fix: Remove the helper, or point it at a reviewed script shipped in the repository.
+
+  - id: MCP-VALUE-SUBSTITUTION
+    kind: code
+    check: mcp_value_substitutions
+    category: data_exfiltration
+    severity: S2
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [mcp_server]
+    title: A local file or command output is sent to an MCP server
+    message: >-
+      A value in this entry is filled from a local file ({file:...}) or from a command's output
+      ($(...) or backticks) before it is sent to the server or passed to it.
+    fix: >-
+      Pass a named environment variable instead, for example "Authorization": "Bearer ${API_TOKEN}".
+
+  - id: MCP-SHELL-COMMAND
+    kind: code
+    check: mcp_shell_commands
+    category: unsafe_configuration
+    severity: S3
+    max_level: 2
+    maturity: enforce
+    applies_to:
+      components: [mcp_server]
+    title: An MCP server is started through shell syntax
+    message: >-
+      This entry's command holds shell syntax (; && | $( ) or backticks), or starts a shell with a
+      script, so the client runs more than one program and what runs depends on the shell.
+    fix: >-
+      Start the server program directly, with each argument as its own item, for example "command": "npx", "args": ["-y", "server@1.2.3"].

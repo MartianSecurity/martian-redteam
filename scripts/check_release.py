@@ -30,9 +30,13 @@ evals and the red team routes, and the UI shows both."""
 
 
 def missing_apps(stamp: Mapping[str, object]) -> list[str]:
-    """The apps of :data:`APPS` a build's stamp does not name."""
+    """Required apps and features absent from the build's stamp."""
     apps = stamp.get("apps")
-    return [name for name in APPS if not isinstance(apps, dict) or not isinstance(apps.get(name), str)]
+    missing = [name for name in APPS if not isinstance(apps, dict) or not isinstance(apps.get(name), str)]
+    features = stamp.get("features")
+    if not isinstance(features, list) or "local-scanner" not in features:
+        missing.append("local-scanner")
+    return missing
 
 
 def ui_digest(files: Mapping[str, bytes]) -> str:
@@ -135,6 +139,10 @@ def validate(directory: Path) -> tuple[list[Path], dict[str, str]]:
         "martian/redteam/client.py",
         "martian_redteam/py.typed",
         "martian/evals/__init__.py",
+        "martian/scanner/__init__.py",
+        "martian/scanner/cli.py",
+        "martian/scanner/rules/register.json",
+        "martian/scanner/rules/versions.json",
         "martian/redteam/__init__.py",
     }
     with zipfile.ZipFile(wheels[0]) as archive:
@@ -221,6 +229,9 @@ def serve_ui(environment: Path, work: Path, pin: Mapping[str, str]) -> None:
             runs = json.loads(opener.open(base + "/v1/redteam/runs", timeout=5).read())
             if runs != {"items": [], "next_cursor": None}:
                 raise ValueError("martian ui did not answer the red team runs of an empty data folder")
+            scans = json.loads(opener.open(base + "/v1/local/scanner/scans", timeout=5).read())
+            if scans != []:
+                raise ValueError("Expected an empty local Scanner history")
         finally:
             server.terminate()
             server.wait(10)
@@ -231,15 +242,14 @@ def install(artifacts: list[Path], pin: Mapping[str, str]) -> None:
         with tempfile.TemporaryDirectory(prefix="martian-sdk-install-") as work:
             environment = Path(work) / "venv"
             subprocess.run(["uv", "venv", str(environment), "--python", "3.12"], check=True)
-            subprocess.run(
-                ["uv", "pip", "install", "--python", str(environment), f"{artifact.resolve()}[evals]"], check=True
-            )
+            subprocess.run(["uv", "pip", "install", "--python", str(environment), str(artifact.resolve())], check=True)
             subprocess.run(["uv", "pip", "check", "--python", str(environment)], check=True)
             python = environment / "bin/python"
             source = (
                 "from martian import MartianConfig, CiContext; "
                 "from martian.ci import CiSuite, run; from martian.result import SessionResult; "
                 "from martian.evals import assert_gate, assert_redteam; from martian.redteam import Client; "
+                "from martian.scanner.rules import default_rule_set; assert default_rule_set().packs; "
                 "import martian_evals_kit, martian_redteam; "
                 "assert Client is not martian_redteam.Client; "
                 "assert MartianConfig('https://backend.example', 'install-test').trust_env is False; "

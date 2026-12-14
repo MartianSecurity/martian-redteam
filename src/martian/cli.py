@@ -1,4 +1,4 @@
-"""One SDK entry point for evals, redteam, and their combined CI gate."""
+"""SDK entry point for Evals, Red Team, Scanner and CI."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def main(
     ctx: typer.Context,
     version: Annotated[bool, typer.Option("--version", help="Print the SDK version.")] = False,
 ) -> None:
-    """Evaluate and redteam your agent, then gate CI on both results."""
+    """Evaluate and red team agents, scan add-ons and gate CI."""
     if version:
         typer.echo(__version__)
         raise typer.Exit()
@@ -1650,8 +1650,37 @@ def _announce_ui(url: str, *, host: str, port: int, home: Path) -> None:
     typer.echo(EXPOSURE_WARNING, err=True)
 
 
+@app.command(
+    "scanner", context_settings={"allow_extra_args": True, "ignore_unknown_options": True, "help_option_names": []}
+)
+def scanner_command(ctx: typer.Context) -> None:
+    """Scan MCP configurations, skills, plugins and agent code. See martian scanner --help."""
+    from martian.scanner.cli import main as scanner_main
+
+    raise typer.Exit(scanner_main(ctx.args or ["--help"]))
+
+
+@app.command(
+    "scan", context_settings={"allow_extra_args": True, "ignore_unknown_options": True, "help_option_names": []}
+)
+def scan_command(ctx: typer.Context) -> None:
+    """Shortcut for martian scanner scan PATH. Offline by default."""
+    from martian.scanner.cli import main as scanner_main
+
+    raise typer.Exit(scanner_main(["scan", *ctx.args]))
+
+
 @app.command("ci")
 def run_ci(
+    scan_path: Annotated[
+        Path | None,
+        typer.Option(
+            "--scan-path", exists=True, help="Run local Scanner first. Block S1/S2 or incomplete file coverage."
+        ),
+    ] = None,
+    scan_model: Annotated[
+        str | None, typer.Option("--scan-model", help="Opt into paid model review of selected Scanner passages.")
+    ] = None,
     evals_path: Annotated[
         Path | None, typer.Option("--evals-path", exists=True, help="Required pytest eval file or directory.")
     ] = None,
@@ -1665,7 +1694,24 @@ def run_ci(
         bool, typer.Option("--require-export", help="Require configured MLflow exports to finish.")
     ] = False,
 ) -> None:
-    """Run evals, redteam, or both once in one persisted CI session."""
+    """Gate add-ons locally, then run selected Evals and Red Team suites in one persisted session."""
+    if scan_model is not None and (scan_path is None or not scan_model.strip()):
+        raise typer.BadParameter("--scan-model needs --scan-path and a non-empty model identifier")
+    if scan_path is not None:
+        from martian.scanner.cli import main as scanner_main
+
+        standalone = not evals_path and not redteam_config
+        if standalone and require_export:
+            raise typer.BadParameter("--require-export needs an Evals or Red Team session")
+        report = output / "scanner.json"
+        model_args = [f"--model={scan_model}"] if scan_model else []
+        code = scanner_main(
+            ["scan", "--agent-in-ci", "--fail-on", "S2", *model_args, "-o", str(report), "--", str(scan_path)]
+        )
+        typer.echo(f"Scanner gate exit {code}. Output path: {report}")
+        if code or standalone:
+            raise typer.Exit(code)
+
     if importlib.util.find_spec("pytest") is None or importlib.util.find_spec("mlflow") is None:
         typer.echo("CI dependencies are missing; install martian-sdk[evals].", err=True)
         raise typer.Exit(code=2)

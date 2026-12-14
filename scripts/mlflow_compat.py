@@ -50,10 +50,10 @@ SUITE = (
 
 def pinned_version() -> str:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    for requirement in project["optional-dependencies"]["evals"]:
+    for requirement in project["dependencies"]:
         if found := re.fullmatch(r"mlflow-skinny==(\S+)", requirement):
             return found.group(1)
-    raise SystemExit("pyproject.toml has no exact mlflow-skinny pin in the evals extra")
+    raise SystemExit("pyproject.toml has no exact mlflow-skinny pin in the base dependencies")
 
 
 def newest_release() -> str:

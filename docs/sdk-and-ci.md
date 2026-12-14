@@ -1,24 +1,20 @@
 # Unified SDK and CI
 
 `martian-sdk` is the canonical Python 3.12+ distribution. It contains
-`martian.evals`, `martian.redteam`, the `martian` CLI, and the legacy import
+`martian.evals`, `martian.redteam`, [`martian.scanner`](scanner.md), the `martian` CLI, and the legacy import
 names. The source repository remains `MartianSecurity/martian-redteam`. The package
-is published on [PyPI](https://pypi.org/project/martian-sdk/). Install an exact
-released version with its `evals` extra for the persisted CI runner:
+is published on [PyPI](https://pypi.org/project/martian-sdk/). Install the SDK and open the local UI.
 
 ```bash
-python -m pip install 'martian-sdk[evals]==<version>'
+pip install martian-sdk
 martian --version
+martian ui
 ```
 
-Replace `<version>` with a release listed on PyPI.
-
-`evals` includes MLflow-skinny **3.18.0** and pytest. The SDK never connects to
-the hosted MLflow server, so this pin is independent of the server's version,
-which MartianSecurity/martian-evals sets. The base installation supports redteam
-callbacks and local reports. Version 2 red team run files need the `evals` extra:
-their targets and local models go through the evals core
-([run file](redteam-run-file.md)). The SDK reaches MLflow internals only through
+The base install includes the Evals runner, Red Team, Scanner and the local UI.
+The `evals` extra remains available for compatibility. MLflow-skinny **3.18.0**
+and pytest are installed with the SDK. The SDK uses its own local MLflow store.
+The SDK reaches MLflow internals only through
 `src/martian/evals/_mlflow.py`, which lists each one. The exception is the process
 a function target runs in, which never imports the evals package and imports the
 two its tracing needs itself; `_mlflow.py` lists those too. Before moving the pin, run
@@ -32,6 +28,89 @@ A newer MLflow migrates a local MLflow database in place the first time it opens
 one: a suite run's `mlflow.db`, the pytest kit's store when
 `MARTIAN_EVALS_STORE_DIR` keeps it, or an `MlflowStore` database. An older SDK then refuses that database as out of date, so back up a
 store you keep before upgrading the SDK.
+
+## Local Scanner gate
+
+`martian ci --scan-path FOLDER -o RESULTS` runs the [offline Scanner gate](scanner.md#ci)
+without a token. A combined invocation runs that gate before starting a hosted session.
+A failure stops the job and leaves the Scanner report separate from the session receipt.
+For an approved model review, set `OPENAI_API_BASE` and `OPENAI_API_KEY` in the trusted
+runner environment, then add `--scan-model zai.glm-5`. For Bedrock use the regional
+OpenAI-compatible URL ending in `/openai/v1` and bind a Bedrock token as the API key.
+The CLI uses its own environment variables. The dashboard's region setting does not
+enable model calls in CI. Exclude untrusted changes from credentialed stages.
+
+### Jenkins
+
+Pin a tested SDK version from 0.9.0 onwards for `martian ci --scan-path`. The example assumes a Unix agent with that SDK installed, a fresh
+workspace, Python and an add-on in `addon/`. Put this stage before downstream checks.
+
+```groovy
+stage('Scanner') {
+  steps {
+    sh '''
+      set -eu
+      code=0
+      martian ci --scan-path addon -o results/scan || code=$?
+      if test -f results/scan/scanner.json; then
+        python3 - "$code" <<'PYTHON'
+import json, pathlib, sys
+folder = pathlib.Path("results/scan")
+report = json.loads((folder / "scanner.json").read_text())
+summary = dict(digest=report["digest"], exit=int(sys.argv[1]),
+               files=report["coverage"]["files"]["files_read"],
+               rules=[item["rule_id"] for item in report["findings"]])
+(folder / "checks.json").write_text(json.dumps(summary))
+PYTHON
+      fi
+      exit "$code"
+    '''
+  }
+  post {
+    always {
+      archiveArtifacts artifacts: 'results/scan/checks.json', allowEmptyArchive: false
+    }
+  }
+}
+```
+
+The SDK writes `scanner.json` with owner-only permissions. Publish the summary through
+a directory the Jenkins artifact reader can access. Keep the full report in a restricted
+location. Exit 1 blocks the change. Exit 2 means the check could not establish the
+required coverage or complete the run. Retain Evals JUnit reports separately and verify
+the number of cases actually graded. A skipped stage can leave a green build with no tests.
+
+#### Run the SDK on a workstation agent
+
+The controller schedules the build. An inbound Jenkins agent on your machine
+runs the CLI. Select that agent with a dedicated label, use one executor, and
+restrict the job to reviewed inputs. A label controls scheduling. Limit who can
+edit or replay the job separately. A container only sees its own environment.
+Signing into AWS in a terminal or configuring the local UI does not authenticate
+a container's Scanner process.
+
+For a live check, supply the approved Bedrock endpoint and token to **that
+process** through the agent's credential mechanism. Do not put them in the
+Jenkinsfile, a job parameter or an artifact. The controller needs no Bedrock
+credential when the agent supplies one. With the same summary and exit handling
+as above, replace the offline command with:
+
+```bash
+martian ci --scan-path addon --scan-model zai.glm-5 -o results/scan || code=$?
+```
+
+For a single eligible subject, inspect `coverage.analysis` for two planned and
+two completed passes. Report model findings separately from the rules that
+blocked the build. Compare input digests before comparing two reports. A
+passing build can still have advisory findings. If the required review cannot
+finish, treat it as incomplete and withhold the release.
+
+Run positive Evals cases with JUnit reporting and keep deliberately failing
+controls separate. For example, check that a synthetic regression returns 1
+and an empty scan returns 2. Those expectations belong to test fixtures only.
+Propagate the selected candidate's actual exit code and publish the limited
+summary even when that candidate fails. An external Jenkins schedule can
+invoke these commands independently of the platform's managed monitoring.
 
 ## Python interfaces
 
