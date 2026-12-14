@@ -30,6 +30,8 @@ ALLOWED = {
     "martian/evals/_digits.py": "the helper itself",
     "martian/evals/runner.py": "finds a response_path step of non-ASCII digits in order to refuse it by name",
     "martian/evals/fidelity.py": "keeps a one-character digit of any script as a content word; reads no number",
+    "martian/scanner/rules/checks/hidden_text.py": "excludes digits of all scripts from hidden text; reads no number",
+    "martian/scanner/secrets.py": "classifies token characters across scripts for entropy checks; reads no number",
 }
 CHECKS = {"isdigit", "isnumeric", "isdecimal"}
 

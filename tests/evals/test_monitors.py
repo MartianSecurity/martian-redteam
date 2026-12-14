@@ -527,7 +527,10 @@ def test_new_traces_are_scored_within_the_stated_delay(
             assert recorded.request_time is not None
             delays.append((scored - recorded.request_time).total_seconds())
         length, safety = core.scores(made["id"], recorded.id)
-        progress = core.call("GET", f"/v1/evals/monitors/{made['id']}", 200)["progress"]
+        # MLflow exposes scores before the worker commits the pass counters to the record store.
+        path = f"/v1/evals/monitors/{made['id']}"
+        core.until(lambda: core.call("GET", path, 200)["progress"]["sampled"] >= 3)
+        progress = core.call("GET", path, 200)["progress"]
     # Each is scored no sooner than it settles, and within its settling time, the time to its
     # monitor's next pass and the worker's look at the queue after its request time, plus the
     # time a pass takes.

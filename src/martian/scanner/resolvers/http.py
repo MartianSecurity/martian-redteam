@@ -35,6 +35,7 @@ from enum import StrEnum
 from typing import Protocol
 from urllib.parse import urljoin, urlsplit
 
+from martian.evals._digits import ascii_digits
 from martian.scanner.references.urls import is_private_host, is_public_address
 
 
@@ -295,7 +296,7 @@ def _tunnel(sock: socket.socket, host: str, port: int, address: str) -> None:
             raise TransportError(Reason.NETWORK_ERROR, "the proxy's answer to CONNECT is too long", address=address)
     status_line = answer.split(b"\r\n", 1)[0].decode("latin-1")
     fields = status_line.split(" ", 2)
-    status = int(fields[1]) if len(fields) > 1 and fields[1].isdigit() else 0
+    status = int(fields[1]) if len(fields) > 1 and ascii_digits(fields[1]) else 0
     if status == 407:
         raise TransportError(Reason.SIGN_IN_REQUIRED, "the proxy asks for credentials", address=address)
     if not 200 <= status < 300:

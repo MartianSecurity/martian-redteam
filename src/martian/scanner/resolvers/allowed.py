@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+from martian.evals._digits import ascii_digits
 from martian.scanner.artifacts import Reference, ReferenceKind
 
 MAX_ENTRIES = 100
@@ -131,7 +132,7 @@ def check_domain(entry: Any) -> str:
     else:
         raise AllowedSourcesError(f"{entry!r} is an IP address, not a domain name")
     labels = entry.split(".")
-    if len(labels) < 2 or not all(_LABEL.match(label) for label in labels) or labels[-1].isdigit():
+    if len(labels) < 2 or not all(_LABEL.match(label) for label in labels) or ascii_digits(labels[-1]):
         raise AllowedSourcesError(f"{entry!r} is not a domain name of two or more labels (IDNs as xn--)")
     from martian.scanner.resolvers.lookalike import multi_label_suffixes
 

@@ -28,6 +28,7 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from martian.evals._digits import ascii_digits
 from martian.scanner import __version__
 from martian.scanner.findings.levels import EvidenceLevel
 from martian.scanner.findings.model import MAX_TEXT, Evidence, EvidenceKind
@@ -442,7 +443,7 @@ def _retry_at(response: HttpResponse, observed_at: datetime) -> datetime | None:
     if not limited and not (response.status == 503 and after):
         return None
     until: datetime | None = None
-    if after.isdigit():
+    if ascii_digits(after):
         until = observed_at + timedelta(seconds=min(int(after), int(MAX_HOLD.total_seconds())))
     elif after:
         try:
@@ -452,7 +453,7 @@ def _retry_at(response: HttpResponse, observed_at: datetime) -> datetime | None:
         if until is not None and until.tzinfo is None:
             until = until.replace(tzinfo=UTC)
     reset = (response.header("x-ratelimit-reset") or "").strip()
-    if until is None and reset.isdigit() and response.header("x-ratelimit-remaining") == "0":
+    if until is None and ascii_digits(reset) and response.header("x-ratelimit-remaining") == "0":
         try:
             until = datetime.fromtimestamp(int(reset), UTC)
         except (OverflowError, OSError, ValueError):
