@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
@@ -3083,11 +3083,11 @@ wheels = [
 
 [[package]]
 name = "types-reportlab"
-version = "5.1.0.20261104"
+version = "5.1.0.20261204"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/f1/3b/37b677439070293eb8f189b671965da53bf92f88ff985f36f69d25614d45/types_reportlab-5.1.0.20261104.tar.gz", hash = "sha256:5a214b6a53a4f719ce0e8a0081107b54a6d44e0fed25b8e167332a95e3163b17", size = 73428, upload-time = "2026-11-04T08:14:02.731Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/75/8d/b0ec896852e111a8bde65741ef2debec7fe10af5ff3b97aae839e927f025/types_reportlab-5.1.0.20261204.tar.gz", hash = "sha256:61f6f971571646127b01eab297c27ced0cc3b3c741eb71712409a48d5f0002c2", size = 73988, upload-time = "2026-12-04T02:37:55.053Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9b/7a/c8ce7d2dd43c79ed05a8f97b573a4549d217983952e20da26e6a8cb21535/types_reportlab-5.1.0.20261104-py3-none-any.whl", hash = "sha256:d1410bafa695bc6f38a3f38426b8393f7311ca69a350e99cefadf6103e254202", size = 113474, upload-time = "2026-11-04T08:14:01.308Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/56/a1fc6f77ba3a6416176b1ac26474c4b6983c33c08f00c3d1d00aec2328aa/types_reportlab-5.1.0.20261204-py3-none-any.whl", hash = "sha256:0e8379676ee70780524ca931129972522e4e680b6a7a1b9242ebaf26a92d5d00", size = 114081, upload-time = "2026-12-04T02:37:53.839Z" },
 ]
 
 [[package]]
